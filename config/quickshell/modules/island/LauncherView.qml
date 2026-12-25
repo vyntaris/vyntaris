@@ -348,7 +348,8 @@ Item {
     function applyQuery() {
         applying = true;
         search.text = Panels.launcherQuery;
-        Panels.launcherQuery = "";
+        // Every monitor has a launcher: cleared once they have all read it
+        Qt.callLater(() => Panels.launcherQuery = "");
         search.cursorPosition = search.text.length;
         applying = false;
     }
