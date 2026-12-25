@@ -110,7 +110,8 @@ while [ -z "${INSTALL_PASSWORD:-}" ]; do
 done
 # Kept in this script only: nothing it starts (pacman hooks, the AUR build, VS Code) gets it in its environment.
 password="$INSTALL_PASSWORD"
-unset INSTALL_PASSWORD p1 p2
+disk_password="${INSTALL_DISK_PASSWORD:-}"
+unset INSTALL_PASSWORD INSTALL_DISK_PASSWORD p1 p2
 while :; do
     ask INSTALL_HOSTNAME "Computer name" "vyntaris"
     LC_ALL=C grep -qxE '[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?' <<<"$INSTALL_HOSTNAME" && break
@@ -141,14 +142,34 @@ fi
 ask INSTALL_MODE "How (erase, free, partition, shrink, reinstall)" "erase"
 case "$INSTALL_MODE" in erase|free|partition|shrink|reinstall) ;; *) die "how: erase, free, partition, shrink or reinstall" ;; esac
 sector="$(blockdev --getss "$INSTALL_DISK")"
+# Protected with the password: the root partition is LUKS, opened as /dev/mapper/$CRYPT with Btrfs inside
+CRYPT=vyntaris-root
+KEYS=/run/vyntaris-install
+crypt_part=""
+opened() { lsblk -lnpo NAME,TYPE "$1" | awk '$2 == "crypt" {print $1; exit}'; }
+close_crypts() {
+    local c
+    for c in $(lsblk -lnpo NAME,TYPE "$INSTALL_DISK" | awk '$2 == "crypt" {print $1}' | sort -u); do
+        umount -A "$c" 2>/dev/null || true
+        cryptsetup close "$c" 2>/dev/null || true
+    done
+}
 other_esp=""
 old_boots=()
 if [ "$INSTALL_MODE" = reinstall ]; then
     # The Vyntaris already here: its Btrfs root, with @ (the system) and @home, and the boot partitions its fstab names
-    ask INSTALL_PART "Its root partition (Btrfs)" "$(lsblk -lnpo NAME,FSTYPE,LABEL "$INSTALL_DISK" | awk '$2 == "btrfs" && $3 == "root" {print $1; exit}')"
-    [ "$(lsblk -no FSTYPE "$INSTALL_PART" 2>/dev/null)" = btrfs ] || die "$INSTALL_PART isn't a Btrfs partition"
+    ask INSTALL_PART "Its root partition (Btrfs)" "$(lsblk -lnpo NAME,FSTYPE,LABEL,TYPE "$INSTALL_DISK" | awk '($2 == "btrfs" && $3 == "root" || $2 == "crypto_LUKS") && !/crypt$/ {print $1; exit}')"
+    old_system="$INSTALL_PART"
     umount -R "$MNT" 2>/dev/null || true
-    mount -o subvolid=5 "$INSTALL_PART" "$MNT" || die "$INSTALL_PART can't be mounted"
+    if [ "$(lsblk -dno FSTYPE "$INSTALL_PART" 2>/dev/null)" = crypto_LUKS ]; then
+        crypt_part="$INSTALL_PART"
+        [ -n "$disk_password$(opened "$crypt_part")" ] || [ -n "${INSTALL_YES:-}" ] || { read -rsp "   The disk's password (or its recovery key): " disk_password; echo; }
+        [ -n "$(opened "$crypt_part")" ] || printf '%s' "$disk_password" | cryptsetup open --allow-discards --key-file - "$crypt_part" "$CRYPT" ||
+            die "$crypt_part doesn't open with that password"
+        old_system="$(opened "$crypt_part")"
+    fi
+    [ "$(lsblk -dno FSTYPE "$old_system" 2>/dev/null)" = btrfs ] || die "$INSTALL_PART isn't a Btrfs partition"
+    mount -o subvolid=5 "$old_system" "$MNT" || die "$INSTALL_PART can't be mounted"
     if [ ! -d "$MNT/@" ] || [ ! -d "$MNT/@home" ] || [ ! -f "$MNT/@/etc/fstab" ]; then umount "$MNT"; die "$INSTALL_PART doesn't hold a Vyntaris (no @, @home and fstab)"; fi
     uuid_of() { awk -v m="$1" '$2 == m && $1 ~ /^UUID=/ {sub(/^UUID=/, "", $1); print $1; exit}' "$MNT/@/etc/fstab"; }
     boot_uuid="$(uuid_of /boot)"; efi_uuid="$(uuid_of /efi)"
@@ -157,6 +178,7 @@ if [ "$INSTALL_MODE" = reinstall ]; then
     esp="$(readlink -f "/dev/disk/by-uuid/$boot_uuid")"
     other_esp=""; [ -z "$efi_uuid" ] || other_esp="$(readlink -f "/dev/disk/by-uuid/$efi_uuid")"
     room=$(lsblk -bdno SIZE "$INSTALL_PART")
+    INSTALL_ENCRYPT="${crypt_part:+1}"
 elif [ "$INSTALL_MODE" != erase ]; then
     [ "$(lsblk -dno PTTYPE "$INSTALL_DISK")" = gpt ] || die "$INSTALL_DISK uses the old MBR layout (or has no partition table), and Vyntaris can't install next to it: use the whole disk, or a disk with GPT"
     other_esp="$(lsblk -lnpo NAME,PARTTYPE "$INSTALL_DISK" | awk -v t="$ESP_TYPE" 'tolower($2) == t && !e {e = $1} END {print e}')"
@@ -167,7 +189,7 @@ elif [ "$INSTALL_MODE" != erase ]; then
     [ -n "$other_esp" ] || note "$INSTALL_DISK has no EFI partition, so Vyntaris makes its own. To start the other system, use the computer's boot menu."
     if [ "$INSTALL_MODE" = shrink ]; then
         ask INSTALL_PART "Which partition gives the room (its files stay)" ""
-        [ -b "$INSTALL_PART" ] && [ "$(lsblk -no PKNAME "$INSTALL_PART")" = "$(basename "$INSTALL_DISK")" ] ||
+        [ -b "$INSTALL_PART" ] && [ "$(lsblk -dno PKNAME "$INSTALL_PART")" = "$(basename "$INSTALL_DISK")" ] ||
             die "$INSTALL_PART isn't a partition of $INSTALL_DISK"
         partnum="$(cat "/sys/class/block/$(basename "$INSTALL_PART")/partition")"
         declare -A sh=()
@@ -190,7 +212,7 @@ elif [ "$INSTALL_MODE" != erase ]; then
         room=$(( INSTALL_ROOM * 1000000000 ))
     elif [ "$INSTALL_MODE" = partition ]; then
         ask INSTALL_PART "Which partition (only it is erased)" ""
-        [ -b "$INSTALL_PART" ] && [ "$(lsblk -no PKNAME "$INSTALL_PART")" = "$(basename "$INSTALL_DISK")" ] ||
+        [ -b "$INSTALL_PART" ] && [ "$(lsblk -dno PKNAME "$INSTALL_PART")" = "$(basename "$INSTALL_DISK")" ] ||
             die "$INSTALL_PART isn't a partition of $INSTALL_DISK"
         [ "$INSTALL_PART" != "$other_esp" ] || die "$INSTALL_PART is the EFI partition other systems start from"
         partnum="$(cat "/sys/class/block/$(basename "$INSTALL_PART")/partition")"
@@ -202,6 +224,11 @@ elif [ "$INSTALL_MODE" != erase ]; then
     [ "$INSTALL_MODE" = shrink ] || room=$(( (last - first + 1) * sector ))
     [ "$room" -ge 30000000000 ] || die "that's $((room / 1000000000)) GB; Vyntaris needs at least 30"
 fi
+if [ "$INSTALL_MODE" != reinstall ] && [ -z "${INSTALL_ENCRYPT:-}" ] && [ -z "${INSTALL_YES:-}" ]; then
+    note "Protected with your password, the disk can't be read by whoever takes the computer. It's asked for at every start."
+    ask INSTALL_ENCRYPT "Protect the disk with your password (y, n)" "n"
+fi
+case "${INSTALL_ENCRYPT:-}" in 1|[yY]*) INSTALL_ENCRYPT=1 ;; *) INSTALL_ENCRYPT="" ;; esac
 
 cat <<EOF
 
@@ -215,7 +242,7 @@ cat <<EOF
                  esac)
      user       $INSTALL_USER on $INSTALL_HOSTNAME
      language   $INSTALL_LOCALE, keyboard $INSTALL_KEYMAP, $INSTALL_TIMEZONE
-     disk       Btrfs
+     disk       Btrfs${INSTALL_ENCRYPT:+, protected with your password}
 EOF
 if [ -z "${INSTALL_YES:-}" ]; then
     read -rp "   Type ERASE to continue: " confirm
@@ -224,9 +251,10 @@ fi
 
 step "Partitions"
 umount -R "$MNT" 2>/dev/null || true
+[ "$INSTALL_MODE" = reinstall ] || close_crypts
 settle() { partprobe "$INSTALL_DISK" 2>/dev/null || true; udevadm settle; }
 if [ "$INSTALL_MODE" = reinstall ]; then
-    root="$INSTALL_PART"
+    root="$old_system"
     mount -o subvolid=5 "$root" "$MNT"
     old="@old-$(date +%Y%m%d-%H%M)"
     mv "$MNT/@" "$MNT/$old"
@@ -244,6 +272,7 @@ elif [ "$INSTALL_MODE" = erase ]; then
     settle
     mapfile -t parts < <(lsblk -lnpo NAME,TYPE "$INSTALL_DISK" | awk '$2 == "part" {print $1}')
     esp="${parts[0]}"; root="${parts[1]}"
+    wipefs -af "$root" >/dev/null
     mkfs.fat -F 32 -n EFI "$esp" >/dev/null
 else
     if [ "$INSTALL_MODE" = shrink ]; then
@@ -285,6 +314,25 @@ else
     [ -b "$esp" ] && [ -b "$root" ] || die "the new partitions didn't show up"
     wipefs -af "$esp" "$root" >/dev/null
     mkfs.fat -F 32 -n VYNTARIS "$esp" >/dev/null
+fi
+install -d -m700 "$KEYS"
+rm -f "${KEYS:?}"/*
+if [ -n "$INSTALL_ENCRYPT" ]; then
+    (umask 077; printf '%s' "$password" > "$KEYS/password")
+    if [ -z "$crypt_part" ]; then
+        crypt_part="$root"
+        cryptsetup luksFormat --batch-mode --type luks2 --key-file "$KEYS/password" "$crypt_part" || die "$crypt_part couldn't be encrypted"
+        cryptsetup open --allow-discards --key-file "$KEYS/password" "$crypt_part" "$CRYPT" || die "$crypt_part doesn't open"
+        root="/dev/mapper/$CRYPT"
+    elif ! cryptsetup open --test-passphrase --key-file "$KEYS/password" "$crypt_part" 2>/dev/null; then
+        # Installed again over a protected one: the disk's password becomes the new one
+        [ -n "$disk_password" ] || [ -n "${INSTALL_YES:-}" ] || { read -rsp "   The disk's password until now (or its recovery key): " disk_password; echo; }
+        (umask 077; printf '%s' "$disk_password" > "$KEYS/old")
+        cryptsetup luksAddKey --batch-mode --key-file "$KEYS/old" "$crypt_part" "$KEYS/password" || die "the disk's password couldn't be changed"
+        cryptsetup luksRemoveKey --batch-mode "$crypt_part" "$KEYS/old" || true
+        rm -f "$KEYS/old"
+    fi
+    crypt_uuid="$(cryptsetup luksUUID "$crypt_part")"
 fi
 if [ "$INSTALL_MODE" != reinstall ]; then
     mkfs.btrfs -qf -L root "$root"
@@ -380,6 +428,8 @@ if [ -n "$(find /usr/share/kbd/keymaps -name "$INSTALL_KEYMAP.map.gz" -print -qu
 else
     echo "KEYMAP=us" > "$MNT/etc/vconsole.conf"
 fi
+# The same keyboard for the disk's password, at the graphical start
+printf 'XKBLAYOUT=%s\nXKBVARIANT=%s\n' "$INSTALL_KEYMAP" "${INSTALL_KBVARIANT:-}" >> "$MNT/etc/vconsole.conf"
 echo "$INSTALL_HOSTNAME" > "$MNT/etc/hostname"
 printf '127.0.0.1 localhost\n::1 localhost\n127.0.1.1 %s\n' "$INSTALL_HOSTNAME" >> "$MNT/etc/hosts"
 inside systemctl enable NetworkManager.service systemd-timesyncd.service >/dev/null
@@ -398,6 +448,8 @@ root_uuid="$(blkid -p -s UUID -o value "$root" 2>/dev/null || true)"
 [ -n "$root_uuid" ] || root_uuid="$(lsblk -dno UUID "$root" 2>/dev/null || true)"
 [ -n "$root_uuid" ] || die "couldn't read the UUID of $root"
 cmdline="root=UUID=$root_uuid rw rootfstype=btrfs rootflags=subvol=@"
+# As disk-password's wire_cmdline has it; vyntaris-setup adds what the boot image needs for it
+[ -z "$crypt_part" ] || cmdline+=",x-systemd.device-timeout=infinity rd.luks.name=$crypt_uuid=root rd.luks.options=$crypt_uuid=discard,tries=0"
 mkdir -p "$MNT/etc/kernel"
 echo "$cmdline" > "$MNT/etc/kernel/cmdline"
 cat > "$MNT/etc/mkinitcpio.d/linux.preset" <<'PRESET'
@@ -477,7 +529,22 @@ fi
 for uki in "$MNT"/boot/EFI/Linux/*.efi "$loader_esp"/EFI/Linux/*.efi; do
     if [ -e "$uki" ]; then check_uki "$uki"; fi
 done
-note "boot loader and image in place, for $root"
+if [ -n "$crypt_part" ]; then
+    grep -qa "rd.luks.name=$crypt_uuid=root" "$MNT/boot/EFI/Linux/vyntaris.efi" && grep -qE '^HOOKS=.*\bsd-encrypt\b' "$MNT/etc/mkinitcpio.conf" ||
+        die "the boot image doesn't open the encrypted disk: Vyntaris wouldn't come up"
+fi
+note "boot loader and image in place, for ${crypt_part:-$root}"
+
+if [ -n "$crypt_part" ]; then
+    step "Recovery key"
+    # Shown by the installer's window at the end; here only in /run, never on the disk
+    (umask 077; DISK_PASSWORD_ROOT="$MNT" DISK_PASSWORD_RUN="$KEYS" "$MNT/usr/lib/vyntaris/disk-password" enroll "$crypt_part" "$KEYS/password" > "$KEYS/recovery") ||
+        die "the recovery key couldn't be made"
+    tr -d '\n' < "$KEYS/recovery" | inside qrencode -t ASCII -m 0 -l M -o - > "$KEYS/recovery.qr" 2>/dev/null || true
+    rm -f "$KEYS/password"
+    [ -n "${INSTALL_YES:-}" ] || recovery="$(cat "$KEYS/recovery")"
+    note "opens the disk if the password is forgotten"
+fi
 
 step "Secure Boot"
 # Ours and Microsoft's keys, so Windows and a graphics card's own firmware still start. In Setup Mode they go in now;
@@ -521,6 +588,14 @@ for p in /proc/[0-9]*; do
 done
 sleep 1
 umount -R "$MNT" 2>/dev/null || { fuser -km "$MNT" >/dev/null 2>&1; sleep 2; umount -R "$MNT"; }
+[ -z "$crypt_part" ] || cryptsetup close "$root" 2>/dev/null || true
+[ -z "${recovery:-}" ] || cat <<EOF
+   ${c_bold}The disk's recovery key${c_off}, to write down or photograph. It opens the disk if you forget the
+   password, and it isn't shown again:
+
+     ${c_bold}$recovery${c_off}
+
+EOF
 cat <<EOF
    Vyntaris is installed on $INSTALL_DISK. Remove the USB stick and reboot:
 

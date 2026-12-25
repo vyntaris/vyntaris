@@ -5,6 +5,8 @@ usage() {
 Repairs an installed Vyntaris from the live USB.
 
   repair-desktop list                   the installed Vyntaris systems:  DEVICE  FS  NAME  HOST  SNAPSHOTS
+                                        (FS crypto_LUKS: protected with a password, unlock it first)
+  repair-desktop unlock DEVICE          opens it; the password (or the recovery key) on stdin
   repair-desktop snapshots DEVICE       its Timeshift snapshots, newest first:  NAME  WHEN  COMMENT
   repair-desktop restore DEVICE NAME    back to that snapshot (the system as it is now is kept aside),
                                         then the boot images from it
@@ -19,6 +21,9 @@ step() { printf '\n:: %s\n' "$*"; }
 note() { printf '   %s\n' "$*"; }
 die()  { printf '\nerror: %s\n' "$*" >&2; exit 1; }
 [ "$(id -u)" -eq 0 ] || die "run this as root (the live USB logs you in as root)"
+
+# A partition protected with a password is worked on through what it opens as
+inner() { local c; c="$(lsblk -lnpo NAME,TYPE "$1" 2>/dev/null | awk '$2 == "crypt" {print $1; exit}')"; echo "${c:-$1}"; }
 
 probe() {
     local dev="$1" t fs out=1
@@ -81,6 +86,10 @@ boot_images() {
 }
 
 cmd="${1:-}"; dev="${2:-}"
+if [ -b "$dev" ] && [ "$cmd" != unlock ]; then
+    dev="$(inner "$dev")"
+    [ "$(lsblk -dno FSTYPE "$dev")" != crypto_LUKS ] || die "$dev is protected with a password: repair-desktop unlock $dev"
+fi
 case "$cmd" in
     list)
         trap - EXIT
@@ -88,12 +97,23 @@ case "$cmd" in
         while read -r path type; do
             [ "$type" = part ] || continue
             [ -n "$live" ] && [ "$(lsblk -no PKNAME "$path")" = "$live" ] && continue
-            if info="$(probe "$path")"; then
+            in="$(inner "$path")"; fs="$(lsblk -dno FSTYPE "$in")"
+            if [ "$fs" = crypto_LUKS ]; then
+                printf '%s\t%s\t\t\t0\n' "$path" "$fs"
+            elif info="$(probe "$in")"; then
                 count=0
-                [ "$(lsblk -no FSTYPE "$path")" = btrfs ] && count="$(snapshots "$path" | wc -l)" && untop
-                printf '%s\t%s\t%s\t%s\n' "$path" "$(lsblk -no FSTYPE "$path")" "$info" "$count"
+                [ "$fs" = btrfs ] && count="$(snapshots "$in" | wc -l)" && untop
+                printf '%s\t%s\t%s\t%s\n' "$path" "$fs" "$info" "$count"
             fi
         done < <(lsblk -lnpo PATH,TYPE)
+        ;;
+    unlock)
+        trap - EXIT
+        [ -b "$dev" ] || die "no such device: $dev"
+        [ "$(inner "$dev")" = "$dev" ] || exit 0
+        IFS= read -r pass || true
+        printf '%s' "$pass" | cryptsetup open --allow-discards --key-file - "$dev" "vyntaris-$(basename "$dev")" || die "that password doesn't open it"
+        udevadm settle
         ;;
     snapshots)
         [ -b "$dev" ] || die "no such device: $dev"

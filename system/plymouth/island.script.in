@@ -158,14 +158,103 @@ fun refresh() {
     if (!leaving && frame >= WORD_AT) name.SetImage(word[Math.Min(WORD - 1, frame - WORD_AT)]);
     frame++;
 }
-Plymouth.SetRefreshFunction(refresh);
+# The disk's password. systemd asks, and asks again after a wrong one: that second time is the only sign of it.
+DOTS = 14;
+ask.x = Window.GetX() + SW / 2 - @FIELDW@ / 2;
+ask.y = y0 + L + 84;
+ask.open = 0;      # asking now
+ask.checking = 0;  # Enter pressed, its answer not known yet
+ask.wrong = 0;
+ask.shown = 0;
+ask.since = 0;
+ask.typed = 0;
+if (!leaving) {
+    ask.field_image = Image("field.png");
+    ask.wrong_image = Image("field-wrong.png");
+    ask.bullet = Image("bullet.png");
+    ask.say_ask = Image("say-ask.png");
+    ask.say_wrong = Image("say-wrong.png");
+    ask.say_caps = Image("say-caps.png");
+    ask.say_checking = Image("say-checking.png");
+    ask.field = Sprite(ask.field_image);
+    ask.field.SetOpacity(0);
+    ask.line = Sprite(ask.say_ask);
+    ask.line.SetOpacity(0);
+    for (i = 0; i < DOTS; i++) {
+        ask.dot[i] = Sprite(ask.bullet);
+        ask.dot[i].SetOpacity(0);
+    }
+}
+
+fun display_password(prompt, bullets) {
+    if (!global.ask.open) {
+        global.ask.wrong = global.ask.checking;
+        global.ask.open = 1;
+        global.ask.checking = 0;
+        global.ask.since = global.frame;
+    }
+    if (bullets > 0) global.ask.wrong = 0;
+    global.ask.typed = bullets;
+}
+Plymouth.SetDisplayPasswordFunction(display_password);
+
+fun ask_step() {
+    local.want = 0;
+    if (ask.open || ask.checking) local.want = 1;
+    # Right, and nothing said so: it doesn't stay on the screen for good
+    if (ask.checking && frame - ask.since > 600) global.ask.checking = 0;
+    if (!local.want && ask.shown == 0) return;
+    if (local.want) global.ask.shown = Math.Min(1, ask.shown + 0.08); else global.ask.shown = Math.Max(0, ask.shown - 0.05);
+
+    local.dx = 0;
+    local.t = frame - ask.since;
+    if (ask.wrong && local.t < 28) local.dx = Math.Sin(local.t * 0.9) * 9 * (1 - local.t / 28);
+    if (ask.wrong) ask.field.SetImage(ask.wrong_image); else ask.field.SetImage(ask.field_image);
+    ask.field.SetPosition(ask.x + local.dx, ask.y, 40);
+    ask.field.SetOpacity(ask.shown);
+
+    if (ask.checking) ask.line.SetImage(ask.say_checking);
+    else if (Plymouth.GetCapslockState()) ask.line.SetImage(ask.say_caps);
+    else if (ask.wrong) ask.line.SetImage(ask.say_wrong);
+    else ask.line.SetImage(ask.say_ask);
+    ask.line.SetPosition(Window.GetX() + SW / 2 - 320, ask.y + @FIELDH@ + 12, 40);
+    ask.line.SetOpacity(ask.shown);
+
+    for (local.i = 0; local.i < DOTS; local.i++) {
+        local.on = 0;
+        if (local.i < ask.typed) local.on = 1;
+        # While it's checked the dots breathe in turn
+        if (local.on && ask.checking) local.on = 0.6 + 0.4 * Math.Sin(frame * 0.14 - local.i * 0.55);
+        ask.dot[local.i].SetPosition(ask.x + local.dx + 62 + local.i * 17, ask.y + @FIELDH@ / 2 - 5, 41);
+        ask.dot[local.i].SetOpacity(ask.shown * local.on);
+    }
+}
 
 fun show_text(str) {
     msg.image = Image.Text(str, @TEXT@);
     msg.sprite = Sprite(msg.image);
     msg.sprite.SetPosition(Window.GetX() + SW / 2 - msg.image.GetWidth() / 2, y0 + L + 72, 20);
 }
-fun display_normal() { msg.sprite = NULL; }
+fun display_normal() {
+    msg.sprite = NULL;
+    if (global.ask.open) {
+        global.ask.open = 0;
+        if (global.ask.typed > 0) {
+            global.ask.checking = 1;
+            global.ask.since = global.frame;
+        }
+    }
+}
 Plymouth.SetDisplayNormalFunction(display_normal);
 fun display_message(str) { show_text(str); }
 Plymouth.SetMessageFunction(display_message);
+fun root_mounted() { global.ask.checking = 0; }
+Plymouth.SetRootMountedFunction(root_mounted);
+fun status(name) { if (name == "sysroot.mount" || name == "initrd-root-device.target") global.ask.checking = 0; }
+Plymouth.SetUpdateStatusFunction(status);
+
+fun refresh_all() {
+    refresh();
+    if (!leaving) ask_step();
+}
+Plymouth.SetRefreshFunction(refresh_all);

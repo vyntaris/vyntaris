@@ -6,9 +6,10 @@ use serde_json::{Value, json};
 use std::f64::consts::PI;
 use std::fs;
 use std::path::{Path, PathBuf};
+use vyntaris_core::i18n::tr;
 use vyntaris_core::palette::{accent, mix, palette, rgb, shape};
 
-const SPLASH_VERSION: u32 = 1;
+const SPLASH_VERSION: u32 = 2;
 const FPS: u32 = 50;
 const LOOP: usize = 110;
 const INTRO: usize = 130;
@@ -583,6 +584,68 @@ fn main() {
         });
     }
 
+    // The disk's password, when it has one: the field, its dots and the words under it (drawn here, in the
+    // system's language and font, as there is neither at that point of a start)
+    let (pw, ph) = (320, 48);
+    let (surface, error, warning) = (rgb(&pal["surface0"]), rgb(&pal["red"]), rgb(&pal["peach"]));
+    let on_accent = rgb(&pal["crust"]);
+    let pill = |cr: &Context, x: f64, y: f64, w: f64, h: f64| {
+        let r = h / 2.0;
+        cr.new_path();
+        cr.arc(x + r, y + r, r, PI / 2.0, PI * 1.5);
+        cr.arc(x + w - r, y + r, r, PI * 1.5, PI * 2.5);
+        cr.close_path();
+    };
+    for (name, edge) in [("field", acc), ("field-wrong", error)] {
+        sprite(name, pw, ph, &|cr| {
+            pill(cr, 1.0, 1.0, pw as f64 - 2.0, ph as f64 - 2.0);
+            cr.set_source_rgba(surface.0, surface.1, surface.2, 0.55);
+            let _ = cr.fill_preserve();
+            cr.set_source_rgba(edge.0, edge.1, edge.2, 0.8);
+            cr.set_line_width(1.5);
+            let _ = cr.stroke();
+            let c = ph as f64 / 2.0;
+            cr.arc(c, c, c - 6.0, 0.0, 2.0 * PI);
+            cr.set_source_rgb(edge.0, edge.1, edge.2);
+            let _ = cr.fill();
+            cr.set_source_rgb(on_accent.0, on_accent.1, on_accent.2);
+            cr.rectangle(c - 6.0, c - 1.5, 12.0, 9.0);
+            let _ = cr.fill();
+            cr.set_line_width(2.0);
+            cr.arc(c, c - 2.5, 3.8, PI, 2.0 * PI);
+            cr.line_to(c + 3.8, c - 1.0);
+            cr.move_to(c - 3.8, c - 2.5);
+            cr.line_to(c - 3.8, c - 1.0);
+            let _ = cr.stroke();
+        });
+    }
+    sprite("bullet", 10, 10, &|cr| {
+        cr.arc(5.0, 5.0, 4.5, 0.0, 2.0 * PI);
+        cr.set_source_rgb(text_rgb.0, text_rgb.1, text_rgb.2);
+        let _ = cr.fill();
+    });
+    let layout = std::env::var("SPLASH_LAYOUT").unwrap_or_default();
+    let line = |name: &str, words: &str, c: Rgb, a: f64| {
+        let (w, h) = (640, 26);
+        sprite(name, w, h, &|cr| {
+            cr.select_font_face("Inter", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+            cr.set_font_size(15.0);
+            let mut ext = cr.text_extents(words).expect("its extents");
+            if ext.x_advance() > w as f64 - 8.0 {
+                cr.set_font_size(15.0 * (w as f64 - 8.0) / ext.x_advance());
+                ext = cr.text_extents(words).expect("its extents");
+            }
+            cr.set_source_rgba(c.0, c.1, c.2, a);
+            cr.move_to((w as f64 - ext.x_advance()) / 2.0, 18.0);
+            let _ = cr.show_text(words);
+        });
+    };
+    let on = |s: String| if layout.is_empty() { s } else { format!("{s}  ·  {layout}") };
+    line("say-ask", &on(tr("Disk password")), text_rgb, 0.7);
+    line("say-wrong", &on(tr("Wrong password, try again")), error, 1.0);
+    line("say-caps", &tr("Caps Lock is on"), warning, 1.0);
+    line("say-checking", &tr("Unlocking…"), text_rgb, 0.7);
+
     let px_json = |l: &[(f64, f64, u8)]| Value::Array(l.iter().map(|(x, y, f)| json!([x, y, f])).collect());
     let paths = json!([
         {"scale": 1.75, "dots": 56, "dashes": 4, "duty": 0.62, "spin": 0.0042, "alpha": 0.42},
@@ -615,7 +678,7 @@ fn main() {
             "WORD" => WORD.to_string(), "FX" => (s.ox as i64).to_string(), "FY" => (s.oy as i64).to_string(), "HALO" => (2 * r).to_string(),
             "FLAREW" => fw.to_string(), "FLAREH" => fh.to_string(), "WORDW" => ww.to_string(), "WORDH" => wh.to_string(),
             "CX" => py(s.o.cx * k), "CY" => py(s.o.cy * k), "RX" => py(s.o.rx * k), "RY" => py(s.o.ry * k), "TILT" => py(s.o.tilt),
-            "PULSEDOTS" => "48".into(), "PULSEFRAMES" => "70".into(), "PATHS" => "2".into(),
+            "FIELDW" => pw.to_string(), "FIELDH" => ph.to_string(), "PULSEDOTS" => "48".into(), "PULSEFRAMES" => "70".into(), "PATHS" => "2".into(),
             "BASE" => rgbs(&base), "CRUST" => rgbs(&pal["crust"]), "TEXT" => rgbs(&text),
             "PLANET" => planet_lines.join("\n"), "PATHLIST" => path_lines.join("\n"),
             other => format!("@{other}@"),

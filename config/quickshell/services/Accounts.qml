@@ -63,16 +63,20 @@ Singleton {
     function remove(name) { run(["user-remove", name]); }
     function setAdmin(name, on) { run(["user-admin", name, on ? "on" : "off"]); }
     readonly property string changer: Quickshell.env("VYNTARIS_CHANGE_PASSWORD") || "/usr/lib/vyntaris/change-password"
+    // Known before it's needed: the disk's password follows this one
+    readonly property string disk: DiskPassword.state
     function setOwnPassword(current, password) {
         if (busy) return;
         busy = true;
         failure = "";
         own.input = current + "\n" + password;
+        own.done = () => DiskPassword.follow(current, password);
         own.running = true;
     }
     Process {
         id: own
         property string input: ""
+        property var done: null
         command: [root.changer]
         stdinEnabled: true
         onStarted: { write(input + "\n"); input = ""; stdinEnabled = false; }
@@ -80,6 +84,8 @@ Singleton {
         onExited: code => {
             root.busy = false;
             own.stdinEnabled = true;
+            if (code === 0) own.done();
+            own.done = null;
             if (code !== 0)
                 root.failure = Tr.t("The password wasn't changed: the current one isn't right, or the new one is refused.");
         }

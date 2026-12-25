@@ -51,6 +51,17 @@ ShellRoot {
         asking = true;
         Greetd.createSession(user);
     }
+    // The disk's password, just typed, is this login too: PAM has it, once per start (disk-password login-once)
+    FileView { id: cmdline; path: "/proc/cmdline"; blockLoading: true; printErrors: false }
+    FileView { id: diskLogin; path: "/run/vyntaris/disk-login"; blockLoading: true; printErrors: false }
+    property bool fromDisk: false
+    Component.onCompleted: {
+        if (!Greetd.available || !user || !/\brd\.luks\.name=/.test(cmdline.text()) || diskLogin.text()) return;
+        fromDisk = true;
+        quiet = true;
+        asking = true;
+        Greetd.createSession(user);
+    }
     // The one asked for during a check, a moment after greetd has let the last session go.
     Timer { id: later; interval: 200; onTriggered: { const pw = root.next; root.next = ""; root.loginQuietly(pw); } }
     function loginQuietly(pw) {
@@ -65,11 +76,13 @@ ShellRoot {
     Connections {
         target: Greetd
         function onAuthMessage(message, error, responseRequired, echoResponse) {
+            // It wants a password after all: the person types it
+            if (responseRequired && root.fromDisk) { root.fromDisk = root.quiet = root.asking = false; Greetd.cancelSession(); return; }
             if (responseRequired) { Greetd.respond(root.pending); root.pending = ""; }
             else if (error) root.status = message;
         }
         function onAuthFailure(message) {
-            root.asking = false;
+            root.asking = root.fromDisk = false;
             Greetd.cancelSession();
             if (root.quiet) {
                 root.quiet = false;

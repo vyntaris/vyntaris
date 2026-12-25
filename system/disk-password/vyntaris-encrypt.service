@@ -1,0 +1,12 @@
+[Unit]
+Description=Begin to encrypt the disk
+DefaultDependencies=no
+ConditionPathExists=/etc/initrd-release
+After=plymouth-start.service systemd-vconsole-setup.service systemd-udevd.service systemd-modules-load.service
+Before=systemd-cryptsetup@root.service systemd-hibernate-resume.service vyntaris-rollback.service sysroot.mount
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=infinity
+ExecStart=/usr/lib/vyntaris/initrd-encrypt

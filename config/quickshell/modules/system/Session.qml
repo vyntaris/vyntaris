@@ -14,6 +14,7 @@ Scope {
     readonly property bool timer: Chrono.timerActive
     readonly property var displays: Displays.waiting
     readonly property var rollback: UpdateGuard.rollback
+    readonly property string disk: DiskPassword.state
     readonly property var drivers: Drivers.missing
     readonly property bool passwords: Passwords.installed
 

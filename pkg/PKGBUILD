@@ -133,6 +133,14 @@ package() {
     install -Dm644 -t "$d/usr/lib/systemd/system" "$r/system/update-guard/vyntaris-rollback.service" \
         "$r/system/update-guard/vyntaris-boot-ok.service" "$r/system/update-guard/vyntaris-update-guard.service"
 
+    install -Dm755 "$r/system/disk-password/disk-password.sh" "$d/usr/lib/vyntaris/disk-password"
+    install -Dm755 "$r/system/disk-password/change.sh" "$d/usr/lib/vyntaris/disk-password-change"
+    install -Dm755 "$r/system/disk-password/initrd-encrypt.sh" "$d/usr/lib/vyntaris/initrd-encrypt"
+    install -Dm644 "$r/system/disk-password/initcpio-install" "$d/usr/lib/initcpio/install/vyntaris-encrypt"
+    install -Dm644 -t "$d/usr/lib/systemd/system" "$r/system/disk-password/vyntaris-encrypt.service" \
+        "$r/system/disk-password/vyntaris-disk-password.service"
+    install -Dm644 -t "$d/usr/share/polkit-1/actions" "$r/system/polkit/com.vyntaris.disk-password.policy"
+
     install -Dm644 -t "$d/usr/lib/systemd/user" "$r"/config/systemd/*
     install -Dm644 "$r/system/laptop-switches/laptop-switches.service" "$d/usr/lib/systemd/system/vyntaris-laptop-switches.service"
     install -Dm644 -t "$d/usr/lib/systemd/system" "$r/system/greetd/vyntaris-greeter-sync@.path" \

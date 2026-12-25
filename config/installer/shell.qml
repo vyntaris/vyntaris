@@ -31,6 +31,13 @@ ShellRoot {
     property bool onBattery: false
     property real ramGb: 8
     property bool hibernate: false
+    // The disk protected with the password (LUKS). Off unless wanted; a reinstall keeps what the disk has.
+    property bool protect: false
+    readonly property bool protects: mode === "reinstall" ? !!installed && installed.locked : protect
+    property string recoveryKey: ""
+    property string recoveryQr: ""
+    // The password that opened a protected disk here, for installing over it
+    property string diskPass: ""
     onHasBatteryChanged: hibernate = hasBattery
     Process {
         running: true
@@ -61,10 +68,37 @@ ShellRoot {
             onStreamFinished: {
                 const found = text.trim().split("\n").filter(l => l).map(l => l.split("\t"))
                     .filter(f => f[1] === "btrfs" && f[0].startsWith(root.disk))
-                    .map(f => ({ dev: f[0], name: f[2], host: f[3] }));
+                    .map(f => ({ dev: f[0], name: f[2], host: f[3], locked: root.unlocked.includes(f[0]) }));
+                root.lockedPart = (text.trim().split("\n").map(l => l.split("\t")).find(f => f[1] === "crypto_LUKS" && f[0].startsWith(root.disk)) ?? [""])[0];
                 root.installed = found.length ? found[0] : null;
                 if (root.mode === "reinstall") root.part = root.installed ? root.installed.dev : "";
             }
+        }
+    }
+    // Protected partitions: one on the chosen disk still to be opened, and the ones opened here
+    property string lockedPart: ""
+    property var unlocked: []
+    property bool unlockFailed: false
+    function unlock(dev, pw) {
+        unlockFailed = false;
+        unlocker.dev = dev; unlocker.pw = pw;
+        unlocker.running = true;
+    }
+    Process {
+        id: unlocker
+        property string dev: ""
+        property string pw: ""
+        command: root.preview ? ["sh", "-c", "sleep 1"] : ["repair-desktop", "unlock", dev]
+        stdinEnabled: true
+        onStarted: { write(pw + "\n"); stdinEnabled = false; }
+        onExited: code => {
+            unlocker.stdinEnabled = true;
+            root.unlockFailed = code !== 0;
+            if (code !== 0) return;
+            root.diskPass = pw;
+            root.unlocked = root.unlocked.concat([dev]);
+            installedScan.running = true;
+            if (root.page === 8) root.openRepair();
         }
     }
     readonly property bool preview: Quickshell.env("USER") !== "root"
@@ -369,7 +403,7 @@ ShellRoot {
         ["Services", 0.77, Tr.t("Desktop")], ["Firewall", 0.79, Tr.t("Desktop")], ["Hyprland", 0.80, Tr.t("Desktop")],
         ["Graphics", 0.81, Tr.t("Drivers")], ["NVIDIA", 0.83, Tr.t("Drivers")], ["Timeshift", 0.85, Tr.t("Desktop")],
         ["Apps run", 0.86, Tr.t("Desktop")], ["Login screen", 0.87, Tr.t("Login screen")], ["AUR helper", 0.88, Tr.t("Desktop")],
-        ["Quiet boot", 0.91, Tr.t("Graphical boot")], ["Boot splash", 0.92, Tr.t("Graphical boot")], ["Boot images", 0.94, Tr.t("Graphical boot")],
+        ["Quiet boot", 0.91, Tr.t("Graphical boot")], ["Boot splash", 0.92, Tr.t("Graphical boot")], ["Boot images", 0.94, Tr.t("Graphical boot")], ["Recovery key", 0.965, Tr.t("Recovery key")],
         ["First Timeshift", 0.97, Tr.t("First snapshot")], ["Secure Boot", 0.975, Tr.t("Secure Boot")], ["Cleaning up", 0.98, Tr.t("Finishing")]
     ]
     property int markIndex: -1
@@ -411,7 +445,8 @@ ShellRoot {
         { id: "packages", icon: "download", label: Tr.t("Finish an update, reinstall the desktop"), sub: "When an update was cut off, needs the internet" },
         { id: "shell", icon: "terminal", label: Tr.t("A terminal inside it"), sub: "For doing it by hand" }
     ]
-    readonly property bool repairReady: repairSystem !== "" && repairAction !== "" && repairAction !== "shell"
+    readonly property bool repairLocked: repairSystems.some(s => s.dev === repairSystem && s.fs === "crypto_LUKS")
+    readonly property bool repairReady: !repairLocked && repairSystem !== "" && repairAction !== "" && repairAction !== "shell"
         && (repairAction !== "restore" || repairSnapshot !== "")
     ListModel { id: repairLog }
     function openRepair() {
@@ -440,7 +475,7 @@ ShellRoot {
             }
         }
     }
-    onRepairSystemChanged: { repairSnapshots = []; repairSnapshot = ""; if (repairSystem) repairSnapList.running = true; }
+    onRepairSystemChanged: { repairSnapshots = []; repairSnapshot = ""; if (repairSystem && !repairLocked) repairSnapList.running = true; }
     Process {
         id: repairSnapList
         command: root.preview
@@ -484,13 +519,50 @@ ShellRoot {
             INSTALL_FULLNAME: root.fullName, INSTALL_HOSTNAME: root.host, INSTALL_TIMEZONE: root.timezone,
             INSTALL_KEYMAP: root.keymap, INSTALL_KBVARIANT: root.variant, INSTALL_LOCALE: root.locale,
             INSTALL_MODE: root.mode, INSTALL_PART: root.part, INSTALL_ROOM: String(root.room),
-            INSTALL_HIBERNATE: root.hibernate ? "1" : ""
+            INSTALL_HIBERNATE: root.hibernate ? "1" : "", INSTALL_ENCRYPT: root.protects ? "1" : "", INSTALL_DISK_PASSWORD: root.diskPass
         })
         stdout: SplitParser { onRead: line => root.onLine(line) }
         onExited: code => {
             root.result = code;
+            if (code === 0 && root.protects) recoveryRead.running = true;
             if (code === 0) { root.progress = 1; root.stepName = Tr.t("Done"); }
         }
+    }
+
+    Process {
+        id: recoveryRead
+        command: root.preview ? ["sh", "-c", "k=cbde-fghi-jkln-rtuv-cbde-fghi-jkln-rtuv; echo $k; qrencode -t ASCII -m 0 -l M $k"]
+                              : ["cat", "/run/vyntaris-install/recovery", "/run/vyntaris-install/recovery.qr"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const i = text.indexOf("\n");
+                root.recoveryKey = text.slice(0, i);
+                root.recoveryQr = text.slice(i + 1);
+            }
+        }
+    }
+
+    // A protected disk, and the field that opens it
+    component Unlock: ColumnLayout {
+        id: unlock
+        property string dev: ""
+        spacing: Theme.space6
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Theme.space10
+            Icon { name: "lock"; size: 16; color: Theme.subtext0 }
+            Label { text: Tr.t("Protected disk"); font.weight: Font.DemiBold }
+            Field {
+                id: unlockField
+                Layout.fillWidth: true
+                secret: true
+                canReveal: true
+                placeholder: Tr.t("Its password, or the recovery key")
+                onCommitted: t => { if (t) root.unlock(unlock.dev, t); }
+            }
+            Button { text: Tr.t("Unlock"); active: unlockField.text !== "" && !unlocker.running; onClicked: root.unlock(unlock.dev, unlockField.text) }
+        }
+        Label { visible: root.unlockFailed; color: Theme.error; font.pixelSize: Theme.fontSizeSmall; text: Tr.t("That password doesn't open it.") }
     }
 
     component Pick: Rectangle {
@@ -1093,6 +1165,30 @@ ShellRoot {
                                     text: (root.diskRisky ? "⚠  " : "") + root.diskEffect
                                         + (root.mode !== "erase" && root.diskEsp !== "" && !root.foreignBoot ? "  At start you choose Vyntaris or the other system. If Windows uses BitLocker, keep its recovery key at hand." : "")
                                 }
+                                Unlock { visible: root.lockedPart !== ""; Layout.fillWidth: true; dev: root.lockedPart }
+                                RowLayout {
+                                    visible: root.disk !== "" && root.mode !== "reinstall"
+                                    Layout.fillWidth: true
+                                    spacing: Theme.space14
+                                    Switch { checked: root.protect; label: Tr.t("Protect the disk with your password"); onToggled: on => root.protect = on }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: Theme.space2
+                                        RowLayout {
+                                            spacing: Theme.space8
+                                            Label { font.weight: Font.DemiBold; text: Tr.t("Protect the disk with your password") }
+                                            Caption { visible: root.hasBattery; color: Theme.accentInk; text: Tr.t("Recommended for a laptop") }
+                                        }
+                                        Label {
+                                            Layout.fillWidth: true
+                                            wrapMode: Text.WordWrap
+                                            color: root.protect && root.pass.length < 8 ? Theme.warning : Theme.subtext0
+                                            text: root.protect && root.pass.length < 8
+                                                ? Tr.t("Your password is short, and quick to guess: 8 characters or more protect the disk better.")
+                                                : Tr.t("If the computer is lost or stolen, nobody can read your files. The password is asked for at every start, and logs you in too.")
+                                        }
+                                    }
+                                }
                                 Item { Layout.fillHeight: true }
                             }
                         }
@@ -1113,6 +1209,8 @@ ShellRoot {
                                         + "\n" + (root.mode === "erase" ? "The whole disk" : root.mode === "free" ? "Its free space, next to the other system" : root.mode === "shrink" ? root.room + " GB made from " + (root.partInfo ? root.partName(root.partInfo) : root.part) + ", whose files stay" : root.mode === "reinstall" ? "Over the Vyntaris on " + root.part + ", /home kept" : "In place of " + (root.partInfo ? root.partName(root.partInfo) : root.part))
                                         + ", Btrfs"
                                 }
+                                Caption { text: Tr.t("Protection") }
+                                Label { text: root.protects ? Tr.t("The disk opens only with your password") : Tr.t("None: anyone with the disk can read it") }
                                 Caption { text: Tr.t("User") }
                                 Label { text: (root.fullName ? root.fullName + ", " : "") + root.user + "@" + root.host }
                                 Caption { text: Tr.t("Language") }
@@ -1175,16 +1273,17 @@ ShellRoot {
                                             required property var modelData
                                             width: ListView.view.width
                                             icon: "vyntaris"
-                                            text: modelData.name + (modelData.host ? ", " + modelData.host : "")
-                                            sub: modelData.dev + ", " + modelData.fs + ", " + modelData.snaps + (modelData.snaps === 1 ? " snapshot" : " snapshots")
+                                            text: modelData.fs === "crypto_LUKS" ? Tr.t("Protected disk") : modelData.name + (modelData.host ? ", " + modelData.host : "")
+                                            sub: modelData.fs === "crypto_LUKS" ? modelData.dev : modelData.dev + ", " + modelData.fs + ", " + modelData.snaps + (modelData.snaps === 1 ? " snapshot" : " snapshots")
                                             selected: root.repairSystem === modelData.dev
                                             onClicked: root.repairSystem = modelData.dev
                                         }
                                     }
                                 }
-                                Caption { visible: root.repairSystem !== "" && root.repairResult === -1; text: Tr.t("What to do") }
+                                Unlock { visible: root.repairLocked; Layout.fillWidth: true; dev: root.repairSystem }
+                                Caption { visible: root.repairSystem !== "" && !root.repairLocked && root.repairResult === -1; text: Tr.t("What to do") }
                                 GridLayout {
-                                    visible: root.repairSystem !== "" && root.repairResult === -1
+                                    visible: root.repairSystem !== "" && !root.repairLocked && root.repairResult === -1
                                     Layout.fillWidth: true
                                     columns: 2
                                     columnSpacing: 6
@@ -1279,8 +1378,16 @@ ShellRoot {
                                     color: Theme.subtext0
                                     text: root.result === 0 ? Tr.t("Remove the USB stick, then restart.") : root.result > 0 ? (root.keyError ? Tr.t("The details below say why. Fix it in a terminal (fix-keyring for key errors), then try again.") : Tr.t("The details below say why. Fix it in a terminal, then try again.")) : Tr.t("This takes a while. The computer can stay alone.")
                                 }
+                                RecoveryKey {
+                                    visible: root.recoveryKey !== "" && root.result === 0 && !inst.details
+                                    Layout.alignment: Qt.AlignHCenter
+                                    Layout.preferredWidth: Math.min(parent.width, 560)
+                                    key: root.recoveryKey
+                                    qr: root.recoveryQr
+                                }
                                 Row {
                                     id: segs
+                                    visible: root.recoveryKey === ""
                                     Layout.alignment: Qt.AlignHCenter
                                     Layout.topMargin: Theme.space10
                                     readonly property int count: 32
@@ -1310,6 +1417,7 @@ ShellRoot {
                                     }
                                 }
                                 RowLayout {
+                                    visible: root.recoveryKey === ""
                                     Layout.alignment: Qt.AlignHCenter
                                     spacing: Theme.space10
                                     Caption { text: root.stepName }
@@ -1476,7 +1584,7 @@ ShellRoot {
                         Button {
                             visible: root.page === 7 && root.result === 0
                             primary: true
-                            text: Tr.t("Restart")
+                            text: root.recoveryKey ? Tr.t("I have the key, restart") : Tr.t("Restart")
                             onClicked: Quickshell.execDetached(root.preview ? ["true"] : ["systemctl", "reboot"])
                         }
                     }

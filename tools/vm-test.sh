@@ -19,6 +19,10 @@ if [ -n "${VM_SECURE_BOOT:-}" ]; then
     VM_NO_REPAIR=1
 fi
 
+# VM_ENCRYPT: the disk protected with the password by the installer. VM_PROTECT: by Settings, on the installed system,
+# with the power cut in the middle of it.
+if [ -n "${VM_ENCRYPT:-}${VM_PROTECT:-}" ]; then VM_NO_REPAIR=1; fi
+
 [ -f "$ISO" ] || { echo "no ISO (build one with iso/build.sh)" >&2; exit 1; }
 mkdir -p "$OUT"
 kvm=(); [ -w /dev/kvm ] && kvm=(-enable-kvm -cpu host)
@@ -153,11 +157,15 @@ if [ -n "${VM_DUAL:-}" ]; then
 fi
 INSTALL_MODE=\$mode \\
 INSTALL_DISK=/dev/vda INSTALL_USER=$USER_NAME INSTALL_PASSWORD=$USER_PASS INSTALL_HOSTNAME=vmtest \\
-INSTALL_TIMEZONE=Europe/Belgrade INSTALL_KEYMAP=us INSTALL_LOCALE=en_US.UTF-8 INSTALL_YES=1 \\
+INSTALL_TIMEZONE=Europe/Belgrade INSTALL_KEYMAP=us INSTALL_LOCALE=en_US.UTF-8 INSTALL_YES=1 INSTALL_ENCRYPT=${VM_ENCRYPT:-} \\
     install-desktop
 result=\$?
 if [ "\$result" = 0 ]; then
     root="\$(lsblk -lnpo NAME,PARTTYPE /dev/vda | awk 'tolower(\$2) == "4f68bce3-e8cd-4db1-96e7-fbcaf984b709" {print \$1}')"
+    if [ -n "${VM_ENCRYPT:-}" ]; then
+        # The recovery key is what opens it here
+        tr -d '\n' < /run/vyntaris-install/recovery | cryptsetup open --key-file - "\$root" check && root=/dev/mapper/check
+    fi
     opts=""; [ "\$(lsblk -no FSTYPE "\$root")" = btrfs ] && opts="-o subvol=@"
     if mount \$opts "\$root" /mnt \\
         && curl -fsSo /mnt/usr/local/bin/vyntaris-vm-check http://10.0.2.2:8123/vm-check.sh \\
@@ -166,6 +174,7 @@ if [ "\$result" = 0 ]; then
             > /mnt/etc/systemd/system/vyntaris-vm-check.service \\
         && ln -sf /etc/systemd/system/vyntaris-vm-check.service /mnt/etc/systemd/system/multi-user.target.wants/; then
         umount /mnt
+        [ -z "${VM_ENCRYPT:-}" ] || cryptsetup close check
     else
         echo "the VM check couldn't be put into the installed system (root: \${root:-not found})"
         result=1
@@ -215,10 +224,14 @@ boot_check() {
     until [ -S "$OUT/monitor.sock" ]; do sleep 0.5; done
 
     sleep 6;  shot "$round-1-boot"
+    if [ -n "$locked" ]; then
+        sleep 6; type_text "wrong"; mon "sendkey ret"; sleep 7; shot "$round-1-wrong"
+        type_text "$USER_PASS"; shot "$round-1-password"; mon "sendkey ret"
+    fi
     sleep 14; shot "$round-2-splash"
     if wait_seen "CI: READY-FOR-LOGIN" 900; then
         shot "$round-3-login"
-        type_text "$USER_PASS"; mon "sendkey ret"
+        [ -n "$locked" ] || { type_text "$USER_PASS"; mon "sendkey ret"; }
         sleep 30; shot "$round-4-desktop"
         wait_seen "CI: CHECK-RESULT=" 600 || true
         shot "$round-5-desktop-later"
@@ -235,6 +248,7 @@ boot_check() {
     grep -a "^CI:" "$OUT/check.log" | sed 's/^CI: /   /' || true
     cp "$OUT/check.log" "$OUT/$round-check.log"; cp "$OUT/boot.log" "$OUT/$round-boot.log"
     seen "CI: CHECK-RESULT=ok" || { echo "the installed system didn't check out (see above, $OUT/$round-check.log)" >&2; exit 1; }
+    [ -z "$locked" ] || seen "CI: ONE-PASSWORD" || { echo "the disk's password didn't log in too" >&2; exit 1; }
     [ -z "${VM_SECURE_BOOT:-}" ] || seen "CI: SECURE-BOOT=on" || { echo "it didn't start with Secure Boot on" >&2; exit 1; }
 }
 seen() { grep -aq "$1" "$OUT/check.log" 2>/dev/null; }
@@ -243,7 +257,38 @@ wait_seen() {
     return 1
 }
 
+locked="${VM_ENCRYPT:-}"
 boot_check stage2
+
+if [ -n "${VM_PROTECT:-}" ]; then
+    echo ":: the disk's password, turned on in the installed system"
+    one() {   # ACTION WAIT-FOR SECONDS [type the password after so many seconds]: a start that does one thing
+        rm -f "$OUT/check.log" "$OUT/monitor.sock"
+        qemu-system-x86_64 "${common[@]}" -no-reboot -fw_cfg "name=opt/vyntaris/action,string=$1" -device virtio-vga -display none \
+            -serial "file:$OUT/boot.log" -serial "file:$OUT/check.log" -monitor "unix:$OUT/monitor.sock,server,nowait" &
+        vm=$!
+        if [ -n "${4:-}" ]; then
+            sleep "$4"; shot "protect-$1-asks"
+            [ "$1" = later ] || type_text "$USER_PASS"
+            mon "sendkey ret"; sleep 3; shot "protect-$1-given"
+        fi
+        wait_seen "$2" "$3" || true
+        cp "$OUT/check.log" "$OUT/protect-$1.log"
+        grep -a "^CI:" "$OUT/check.log" | sed 's/^CI: /   /' || true
+        seen "$2" || { shot "protect-$1-stuck"; kill -9 $vm; echo "no '$2' after $1, see $OUT/protect-$1.log" >&2; exit 1; }
+    }
+    one protect "CI: PROTECT-READY" 600
+    wait $vm 2>/dev/null || true
+    one later "CI: LATER" 300 15
+    wait $vm 2>/dev/null || true
+    one encrypt "CI: ENCRYPTING" 300 15
+    kill -9 $vm; wait $vm 2>/dev/null || true
+    echo "   the power cut while it was encrypting"
+    one encrypt-on "CI: PROTECTED" 1200 15
+    wait $vm 2>/dev/null || true
+    locked=1
+    boot_check stage3
+fi
 
 if [ -n "${options:-}" ] && [ -z "${VM_NO_REPAIR:-}" ]; then
     echo ":: stage 3: repair it from the USB (repair-desktop)"
@@ -272,7 +317,7 @@ REPAIR
     [ "$result" = "REPAIR-RESULT=0" ] || { echo "the repair failed, see $OUT/repair.log" >&2; exit 1; }
     boot_check stage4
 fi
-if [ -z "${VM_DUAL:-}" ] && [ -z "${VM_NO_ROLLBACK:-}" ]; then
+if [ -z "${VM_DUAL:-}" ] && [ -z "$locked" ] && [ -z "${VM_NO_ROLLBACK:-}" ]; then
     echo ":: stage 5: a bad update undoes itself"
     rm -f "$OUT/check.log"
     timeout 15m qemu-system-x86_64 "${common[@]}" -no-reboot -fw_cfg name=opt/vyntaris/action,string=bad-update \
