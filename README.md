@@ -397,6 +397,14 @@ the last backup went, the one under way and how far it has got, the Drive's spac
 files back from. What it sets (when, which folders) is the shell's settings, so the island and the leaving
 screen follow it.
 
+### Flash
+
+Flash (`rust/apps/flash`) writes an ISO or disk image to a USB stick and reads it back to check it, byte
+by byte. It lists only USB sticks and memory cards, never a disk the running system is on, and picks the
+stick itself when one is plugged in. An image can be dropped on it or opened from the file manager. It
+says when an ISO won't start from a stick (Windows' ISOs don't). The stick is opened through udisks,
+which asks for the password: nothing of Flash's runs as root.
+
 ### Dr. Help
 
 Dr. Help looks the system over the way the Arch Wiki's System maintenance page asks. It says what it
@@ -731,6 +739,30 @@ From the live USB, `repair-desktop` can go back to any snapshot, not only the la
 `tools/test-update-guard.sh` runs all of it against a stand-in root (`UPDATE_GUARD_ROOT`). The ISO
 release test breaks an update for real in a VM and watches it undo itself.
 
+### Disk password
+
+Optional: the whole system encrypted (LUKS2), opened at the start with the user's own password. The
+installer has a switch for it on the Disk page, and Settings → Security turns it on later, without
+reinstalling. `system/disk-password` does it:
+
+- **The question** is part of the boot splash (`system/plymouth`), in the system's language and the
+  user's keyboard layout, which it names. It says when Caps Lock is on or the password was wrong.
+- **One password.** The disk's password logs in too: PAM gets it from the kernel's keyring
+  (`pam_systemd_loadkey`), once per start (`disk-password login-once`). If the two differ, the login
+  screen asks as usual. A password changed in Settings → Users changes the disk's as well.
+- **The recovery key** is shown once, as text and a QR code. It opens the disk when the password is
+  forgotten; Settings → Security makes a new one.
+- **Turned on later** (`disk-password prepare`): Btrfs gives up 32 MB for the header, and the next start
+  asks for the password. Nothing on the disk changes until it's given there too; Enter alone leaves it for
+  another time. Then the disk is encrypted while the computer is used (`cryptsetup reencrypt`). A power
+  cut or a restart in the middle is fine: it goes on after the next start. Timeshift's older snapshots
+  are told how to open the disk. *Undo last update* is gone until the next update makes a new one.
+- It can't be turned off without reinstalling. The boot partition isn't encrypted: Secure Boot is what
+  keeps a changed boot image from starting.
+
+`tools/test-disk-password.sh` checks the parts that need no disk. `VM_ENCRYPT=1 tools/vm-test.sh` installs
+with it, and `VM_PROTECT=1` turns it on later and cuts the power in the middle.
+
 ### Updating
 
 **Finding updates.** `services/Updates.qml` runs `checkupdates` every 30 minutes, from a copy of the
@@ -854,7 +886,14 @@ the firewall follow the new version (the firewall loaded again at once with `nft
   DatabaseOptional`); the package brings its key into pacman's keyring (`system/keyring`).
 - An nftables firewall (`system/nftables.conf`): nothing comes in that wasn't asked for, except what the
   phone link and printing need on the local network.
-- Secure Boot can be set up with `vyntaris-secure-boot` (sbctl).
+- Secure Boot with its own keys (sbctl), next to Microsoft's so Windows and graphics cards' firmware
+  still start. The installer makes the keys and signs systemd-boot and the boot image; sbctl's hooks sign
+  them again after every update. If the firmware is in Setup Mode the keys go in during the install;
+  otherwise systemd-boot puts them in by itself (`loader/keys/auto`) the first time the Secure Boot keys
+  are cleared in the firmware setup. Turning Secure Boot on is the firmware's own switch.
+  `vyntaris-secure-boot` does the same on a system installed before.
+- The disk can be encrypted with the user's password, in the installer or later in Settings → Security
+  (see [Disk password](#disk-password)).
 - Nothing is sent anywhere unasked: the weather and exchange rates are fetched only for what you open or
   type; problem reports are shown before they go.
 - The privacy dot says when the microphone, a camera or the screen is in use, and by whom.
@@ -889,6 +928,7 @@ pick *Repair an installed Vyntaris*. Or run `repair-desktop` in its terminal:
 | Command | What |
 |---|---|
 | `repair-desktop list` | the Vyntaris systems on the disks: device, file system, name, host, how many snapshots |
+| `repair-desktop unlock DEV` | opens a disk protected with a password (it, or the recovery key, on stdin) |
 | `repair-desktop snapshots DEV` | its Timeshift snapshots, newest first |
 | `repair-desktop restore DEV NAME` | back to that snapshot (the system as it is now kept aside), then the boot images from it |
 | `repair-desktop boot DEV` | the boot images made again, systemd-boot updated |

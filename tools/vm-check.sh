@@ -27,6 +27,62 @@ if [ "$action" = bad-update ]; then
     sync; systemctl reboot
     exit 0
 fi
+dp=/usr/lib/vyntaris/disk-password
+case "$action" in
+    protect)
+        timeout 300 systemctl is-system-running --wait >/dev/null 2>&1
+        say "before: $($dp status)"
+        # Something to encrypt, and to look at afterwards
+        head -c 3G /dev/urandom > /home/filler; md5sum /home/filler > /home/filler.md5
+        echo wrong | $dp prepare "$user" && bad "it took a wrong password"
+        cancel="$(echo test | $dp prepare "$user" && $dp status && $dp cancel && $dp status)"; say "ready, then cancelled: $(tr '\n' ' ' <<<"$cancel")"
+        grep -q rd.luks /etc/kernel/cmdline && bad "cancelling left the kernel's line"
+        timeshift --create --scripted --comments "before the password" >/dev/null 2>&1
+        echo test | $dp prepare "$user" > /home/recovery || bad "prepare failed"
+        say "recovery key: $(cat /home/recovery)"
+        say "after: $($dp status)"; grep ^HOOKS /etc/mkinitcpio.conf | sed 's/^/CI:    /'; sed 's/^/CI:    /' /etc/kernel/cmdline
+        [ "$fail" = 0 ] && say "PROTECT-READY"
+        sync; systemctl poweroff; exit 0 ;;
+    later)
+        # Enter without a password: starts as it was, and without waiting for a disk that isn't there
+        say "$($dp status), up after $(cut -d. -f1 /proc/uptime) s"
+        journalctl -b -u vyntaris-encrypt --no-pager -o cat | sed 's/^/CI:    /'
+        [ "$(findmnt -no SOURCE / | cut -c1-8)" = /dev/vda ] && say "LATER"
+        sync; systemctl poweroff; exit 0 ;;
+    encrypt)
+        for ((i = 0; i < 100; i++)); do
+            s="$($dp status)"; say "$s"
+            case "$s" in *working*'"percent": 0,'*) ;; *working*) say "ENCRYPTING"; exit 0 ;; esac
+            sleep 1
+        done
+        journalctl -b -u vyntaris-disk-password -u vyntaris-encrypt --no-pager -o cat | sed 's/^/CI:    /'; exit 0 ;;
+    encrypt-on)
+        for ((i = 0; i < 600; i++)); do case "$($dp status)" in *'"on"'*) break ;; esac; sleep 2; done
+        journalctl -b -u vyntaris-disk-password -u vyntaris-encrypt --no-pager -o cat | sed 's/^/CI:    /'
+        say "now: $($dp status)"
+        md5sum --quiet -c /home/filler.md5 && say "the files are as they were" || bad "the files changed"
+        btrfs scrub start -B / | sed 's/^/CI:    /'
+        rm -f /home/filler
+        grep -h "rd.luks" /etc/kernel/cmdline >/dev/null || bad "the kernel's line doesn't open the disk"
+        dev="$(lsblk -lnpo NAME,FSTYPE | awk '$2 == "crypto_LUKS" {print $1; exit}')"
+        tr -d '\n' < /home/recovery | cryptsetup open --test-passphrase --key-file - "$dev" && say "the recovery key opens it" || bad "the recovery key doesn't open it"
+        opens() { printf '%s' "$1" | cryptsetup open --test-passphrase --key-file - "$dev" 2>/dev/null; }
+        printf 'test\nother one\n' | $dp change
+        opens "other one" && ! opens test && say "its password changed" || bad "its password didn't change"
+        printf 'not it\nx\n' | $dp change && ! opens x && say "… not with a wrong one" || bad "a wrong password changed it"
+        key="$(echo "other one" | $dp recovery)"
+        opens "$key" && ! opens "$(cat /home/recovery)" && say "a new recovery key, the old one gone" || bad "the new recovery key: $key"
+        printf 'other one\ntest\n' | $dp change; opens test || bad "its password didn't change back"
+        cryptsetup luksDump "$dev" | grep -iE 'require|^  [0-9]|size' | sed 's/^/CI:    /'
+        mkdir -p /mnt/top; mount -o subvolid=5 /dev/mapper/root /mnt/top
+        for f in /mnt/top/timeshift-btrfs/snapshots/*/@/etc/kernel/cmdline; do grep -q rd.luks "$f" && say "snapshot: opens the disk" || bad "a snapshot that couldn't: $f"; done
+        umount /mnt/top
+        [ "$fail" = 0 ] && say "PROTECTED"
+        sync; systemctl poweroff; exit 0 ;;
+esac
+sb="$(od -An -tu1 -j4 -N1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | tr -d ' ')"
+say "SECURE-BOOT=$([ "$sb" = 1 ] && echo on || echo off)"
+command -v sbctl >/dev/null && sbctl verify 2>&1 | sed 's/^/CI:    /'
 say "system: $(timeout 300 systemctl is-system-running --wait 2>/dev/null)"
 failed="$(systemctl --failed --no-legend --plain | awk '{print $1}')"
 for u in $failed; do bad "unit $u"; journalctl -b -u "$u" -n 6 --no-pager -o cat | sed 's/^/CI:    /'; done
@@ -69,7 +125,12 @@ if [ "$dual" = dual ]; then
     [ "${t:-0}" -gt 0 ] 2>/dev/null && say "the boot menu shows for $t s" || bad "the boot menu is hidden (timeout ${t:-not set})"
 fi
 
-if wait_for 180 pgrep -u greeter -f "qs -p /etc/greetd/greeter"; then say "login screen up"; else
+if grep -q "rd.luks.name=" /proc/cmdline; then
+    say "disk: $($dp status), $(lsblk -no NAME,TYPE,FSTYPE | tr -s ' \n' ' ')"
+    wait_for 60 pgrep -u "$user" -x Hyprland && say "ONE-PASSWORD: the disk's logged in too" || bad "the disk's password didn't log in"
+    [ "$(stat -c %a /run/vyntaris/disk-login)" = 644 ] || bad "/run/vyntaris/disk-login: $(stat -c %a /run/vyntaris/disk-login)"
+    say "failed logins: $(faillock --user "$user" | grep -c V)"
+elif wait_for 180 pgrep -u greeter -f "qs -p /etc/greetd/greeter"; then say "login screen up"; else
     bad "no login screen"; journalctl -b -u greetd -n 15 --no-pager -o cat | sed 's/^/CI:    /'
 fi
 sleep 8

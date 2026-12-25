@@ -213,6 +213,8 @@ Scope {
 
                     Page { pageId: "users"; sourceComponent: Component { UsersPage {} } }
 
+                    Page { pageId: "security"; sourceComponent: Component { SecurityPage {} } }
+
                     Page { pageId: "time"; sourceComponent: Component { RegionPage {} } }
 
                     Page { pageId: "lock"; sourceComponent: Component { LockScreenPage {} } }

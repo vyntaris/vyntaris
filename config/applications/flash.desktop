@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Flash
+GenericName=Write an image to a USB stick
+Comment=An ISO or disk image written to a USB stick, then checked
+Icon=usb-creator-gtk
+Exec=vyntaris-app flash open %f
+MimeType=application/x-cd-image;application/x-iso9660-image;application/x-raw-disk-image;
+Categories=System;Utility;
+Keywords=iso;usb;flash;burn;write;image;bootable;stick;etcher;
+StartupWMClass=org.vyntaris.Flash

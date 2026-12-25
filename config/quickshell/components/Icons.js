@@ -24,6 +24,7 @@ var material = {
     "restart": "restart_alt",
     "logout": "logout",
     "lock": "lock",
+    "shield": "shield_lock",
     "vpn": "vpn_key",
     "hotspot": "wifi_tethering",
     "search": "search",

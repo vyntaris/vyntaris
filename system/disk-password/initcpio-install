@@ -1,0 +1,22 @@
+#!/bin/bash
+
+build() {
+    local b conf=/var/lib/vyntaris/disk-password/wanted
+    [ -f "$conf" ] || return 0
+    for b in bash blkid blockdev btrfs cryptsetup mount umount mkdir rm cp sed tr chmod sleep udevadm systemd-ask-password; do
+        add_binary "$b"
+    done
+    add_module btrfs
+    add_file "$conf" /etc/vyntaris-disk-password
+    add_file /usr/lib/vyntaris/initrd-encrypt /usr/lib/vyntaris/initrd-encrypt 755
+    add_systemd_unit vyntaris-encrypt.service
+    add_symlink /usr/lib/systemd/system/initrd.target.wants/vyntaris-encrypt.service \
+        /usr/lib/systemd/system/vyntaris-encrypt.service
+}
+
+help() {
+    cat <<HELP
+Vyntaris's disk password, turned on in Settings: the start that asks for it and begins to encrypt, and the ones
+after it until that's done. Only in the image while it's wanted (disk-password prepare).
+HELP
+}

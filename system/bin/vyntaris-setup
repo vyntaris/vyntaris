@@ -158,6 +158,16 @@ greetd_config() {
         "$SHARE/greetd/hyprland.lua" > /etc/greetd/hyprland.lua.new && mv -f /etc/greetd/hyprland.lua.new /etc/greetd/hyprland.lua
 }
 
+# One password: the disk's, just typed, logs its owner in too. Once per start (login-once), only on an encrypted disk.
+disk_login() {
+    local pam="$R/etc/pam.d/greetd" conf="$R/etc/systemd/system/greetd.service.d/disk-password.conf"
+    grep -qs '\brd\.luks\.name=' "$R/etc/kernel/cmdline" && [ -f "$pam" ] || return 0
+    grep -q pam_systemd_loadkey "$pam" ||
+        sed -i '0,/^auth.*include/ s//auth       [success=ignore default=1] pam_exec.so quiet \/usr\/lib\/vyntaris\/disk-password login-once\n-auth      optional     pam_systemd_loadkey.so\n&/' "$pam"
+    install -d "${conf%/*}"
+    printf '[Service]\nKeyringMode=inherit\n' > "$conf"
+}
+
 login_screen() {
     step "Login screen (greetd and the shell's greeter)"
     greeter_files
@@ -166,6 +176,7 @@ login_screen() {
         sed -i -e '/^auth.*system-local-login/a auth       optional     pam_gnome_keyring.so' \
             -e '/^session.*system-local-login/a session    optional     pam_gnome_keyring.so auto_start' /etc/pam.d/greetd
     fi
+    disk_login
     rm -f /etc/systemd/system/getty@tty1.service.d/autologin.conf
     [ "$in_chroot" = 1 ] || systemctl daemon-reload
     systemctl enable greetd.service >/dev/null 2>&1
@@ -225,6 +236,14 @@ early_kms() {
     [ "$(grep '^MODULES=' /etc/mkinitcpio.conf)" = "$before" ] || echo changed
 }
 
+# The keyboard the disk's password is typed on, as the field names it: "DE", "RS latin"
+prompt_layout() {
+    local l v
+    l="$(sed -n 's/^XKBLAYOUT=//p' "$R/etc/vconsole.conf" 2>/dev/null)"; v="$(sed -n 's/^XKBVARIANT=//p' "$R/etc/vconsole.conf" 2>/dev/null)"
+    l="${l%%,*}"; v="${v%%,*}"
+    echo "${l^^}${v:+ $v}"
+}
+
 splash() {
     shutdown_quick
     step "Boot splash"
@@ -246,7 +265,9 @@ splash() {
     [[ "$flavor" =~ ^[a-z]+$ ]] || flavor=mocha
     [[ "$accent" =~ ^([a-z]+|#[0-9a-fA-F]{6})$ ]] || accent=blue
     theme="$(mktemp -d)"
-    "$SHARE/plymouth/make-theme.sh" "$theme" "$flavor" "$accent"
+    "$LIB/disk-password" wire
+    LANG="$(sed -n 's/^LANG=//p' /etc/locale.conf 2>/dev/null)" SPLASH_LAYOUT="$(prompt_layout)" \
+        "$SHARE/plymouth/make-theme.sh" "$theme" "$flavor" "$accent"
     echo "$flavor $accent" > "$theme/colours"
     rm -rf /usr/share/plymouth/themes/island
     install -d /usr/share/plymouth/themes/island
@@ -361,6 +382,7 @@ if [ "$mode" = refresh ]; then
             [ -n "$user" ] && home="$(getent passwd "$user" | cut -d: -f6)" && settings="$home/.config/quickshell/settings.json"
         fi
         greetd_config
+        disk_login
     fi
     root_theme_links
     [ -f /etc/kernel/cmdline ] && boot_menu
@@ -395,6 +417,7 @@ if [ "$mode" = refresh ]; then
     exit 0
 fi
 if [ "$mode" = splash ]; then
+    disk_login
     splash
     rebuild_boot
     echo "Restart to see it."

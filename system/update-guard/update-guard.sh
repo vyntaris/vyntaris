@@ -12,6 +12,7 @@ gets three tries to start, then the snapshot comes back by itself.
   update-guard rebuilt UKI   after mkinitcpio made a boot image: one on trial stays so
   update-guard undo       the next start undoes the last update
   update-guard release    let go of packages held since an update was undone, once newer versions are out
+  update-guard forget     no way back to before the last update (the disk was encrypted since)
   update-guard status     the status as JSON
 USAGE
 }
@@ -248,6 +249,12 @@ undo() {
     bootctl set-oneshot "$ENTRY" && log "the next start undoes the update"
 }
 
+forget() {
+    local b; b="$(boot_path)" || return 0
+    rm -f "$b/loader/entries/$ENTRY" "$b/vyntaris/rollback.efi" "$POINT"
+    write_status
+}
+
 [ "$(id -u)" -eq 0 ] || [ "${1:-}" = status ] || { echo "run this as root" >&2; exit 1; }
 case "${1:-}" in
     pre) pre ;;
@@ -257,6 +264,7 @@ case "${1:-}" in
     rebuilt) rebuilt "${2:-}" ;;
     undo) undo ;;
     release) release ;;
+    forget) forget ;;
     status) cat "$STATUS" 2>/dev/null || echo '{"protected": false, "reason": "not set up yet"}' ;;
     *) usage >&2; exit 2 ;;
 esac
