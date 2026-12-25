@@ -5,12 +5,12 @@ name="${1:-}"
 call="${2:-open}"
 arg="${3:-}"
 case "$name" in
-    settings|store|help|doctor|backup|vchat|vwa|calendar) ;;
-    *) echo "usage: ${0##*/} settings|store|help|doctor|backup|vchat|calendar [CALL [ARG]]" >&2; exit 2 ;;
+    settings|store|help|doctor|backup|flash|vchat|vwa|calendar) ;;
+    *) echo "usage: ${0##*/} settings|store|help|doctor|backup|flash|vchat|calendar [CALL [ARG]]" >&2; exit 2 ;;
 esac
 
 case "$name" in
-    doctor|store|backup|vchat|vwa)
+    doctor|store|backup|flash|vchat|vwa)
         program="vyntaris-$name"
         [ "$name" = doctor ] && program=vyntaris-health
         # VChat was VWA

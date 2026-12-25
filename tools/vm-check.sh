@@ -27,6 +27,9 @@ if [ "$action" = bad-update ]; then
     sync; systemctl reboot
     exit 0
 fi
+sb="$(od -An -tu1 -j4 -N1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | tr -d ' ')"
+say "SECURE-BOOT=$([ "$sb" = 1 ] && echo on || echo off)"
+command -v sbctl >/dev/null && sbctl verify 2>&1 | sed 's/^/CI:    /'
 say "system: $(timeout 300 systemctl is-system-running --wait 2>/dev/null)"
 failed="$(systemctl --failed --no-legend --plain | awk '{print $1}')"
 for u in $failed; do bad "unit $u"; journalctl -b -u "$u" -n 6 --no-pager -o cat | sed 's/^/CI:    /'; done

@@ -1,18 +1,37 @@
 #!/usr/bin/env bash
+# Secure Boot with Vyntaris's own keys (and Microsoft's, so Windows and graphics cards' firmware still start).
+# The installer does this too; here it's for a system installed before, or to finish it.
 set -euo pipefail
 T() { /usr/lib/vyntaris/json tr "$@" 2>/dev/null || printf '%s' "$1"; }
-sudo pacman -S --needed --noconfirm sbctl
-if ! grep -q "Setup Mode:.*Enabled" <<<"$(sudo sbctl status)"; then
-    T "The firmware is not in Setup Mode: reset the Secure Boot keys in the firmware setup first." >&2
-    sudo sbctl status
-    exit 1
-fi
-sudo sbctl create-keys
-sudo sbctl enroll-keys --microsoft
+sudo pacman -S --needed --noconfirm sbctl >/dev/null
+grep -q '"installed": true' <<<"$(sudo sbctl setup --print-state --json)" || sudo sbctl create-keys
+sd_boot=/usr/lib/systemd/boot/efi/systemd-bootx64.efi
+sudo sbctl sign -s -o "$sd_boot.signed" "$sd_boot"
+fw=/usr/lib/fwupd/efi/fwupdx64.efi
+[ ! -e "$fw" ] || sudo sbctl sign -s -o "$fw.signed" "$fw"
+sudo bootctl update --graceful >/dev/null 2>&1 || true
 esp="$(sudo bootctl -p)"
 boot="$(sudo bootctl -x)"
-for f in "$esp"/EFI/systemd/systemd-bootx64.efi "$esp"/EFI/BOOT/BOOTX64.EFI "$boot"/EFI/Linux/*.efi; do
-    [ -e "$f" ] && sudo sbctl sign -s "$f"
+sudo sbctl sign -s "$esp/EFI/systemd/systemd-bootx64.efi"
+for f in "$boot"/EFI/Linux/*.efi "$esp"/EFI/Linux/*.efi "$boot"/vyntaris/rollback.efi; do
+    if [ -e "$f" ]; then sudo sbctl sign "$f"; fi
 done
-sudo sbctl verify
-T "Done. Turn Secure Boot on in the firmware setup."
+# For systemd-boot to put them in by itself, the next time the firmware is in Setup Mode (only from keys/auto)
+sudo sh -c 'cd /var/lib/sbctl && sbctl enroll-keys --microsoft --export auth >/dev/null'
+sudo install -Dm644 -t "$esp/loader/keys/auto" /var/lib/sbctl/PK.auth /var/lib/sbctl/KEK.auth /var/lib/sbctl/db.auth
+sudo grep -q '^secure-boot-enroll' "$esp/loader/loader.conf" || echo "secure-boot-enroll force" | sudo tee -a "$esp/loader/loader.conf" >/dev/null
+sudo sbctl verify || true
+state="$(sudo sbctl status --json)"
+if grep -q '"setup_mode": true' <<<"$state"; then
+    sudo sbctl enroll-keys --microsoft
+    T "Done: the keys are in the firmware. After a restart Secure Boot is on (if not, turn it on in the firmware setup)."
+    echo
+elif grep -q '"secure_boot": true' <<<"$state"; then
+    T "Secure Boot is on."
+    echo
+else
+    T "Signed and ready. In the firmware setup, clear the Secure Boot keys (Setup Mode) and turn Secure Boot on: at the next start Vyntaris puts its keys in by itself."
+    echo
+    read -rp "$(T "Restart into the firmware setup now? [y/N] ")" answer
+    case "$answer" in [yYdDjJoOsStT]*) systemctl reboot --firmware-setup ;; esac
+fi
