@@ -230,6 +230,7 @@ if [ "$INSTALL_MODE" = reinstall ]; then
     mount -o subvolid=5 "$root" "$MNT"
     old="@old-$(date +%Y%m%d-%H%M)"
     mv "$MNT/@" "$MNT/$old"
+    old_root="$old"
     btrfs -q subvolume create "$MNT/@"
     umount "$MNT"
     note "the old system is kept as the subvolume $old; /home is as it was"
@@ -406,6 +407,16 @@ default_uki="/boot/EFI/Linux/vyntaris.efi"
 default_options=""
 PRESET
 mkdir -p "$MNT/boot/EFI/Linux"
+# Secure Boot keys of its own, made before the boot loader goes in: bootctl takes the signed systemd-boot, and sbctl's
+# hooks sign the boot image now and after every update. A reinstall keeps the old ones, which the firmware may already know.
+if [ -n "${old_root:-}" ]; then
+    mount --mkdir -o subvolid=5 "$root" /tmp/old-top
+    [ ! -d "/tmp/old-top/$old_root/var/lib/sbctl" ] || cp -a "/tmp/old-top/$old_root/var/lib/sbctl" "$MNT/var/lib/"
+    umount /tmp/old-top
+fi
+grep -q '"installed": true' <<<"$(inside sbctl setup --print-state --json 2>/dev/null)" || inside sbctl create-keys >/dev/null
+sd_boot=/usr/lib/systemd/boot/efi/systemd-bootx64.efi
+inside sbctl sign -s -o "$sd_boot.signed" "$sd_boot" >/dev/null
 if [ -z "$other_esp" ]; then
     inside bootctl install >/dev/null
     printf 'timeout 3\nconsole-mode max\n' > "$MNT/boot/loader/loader.conf"
@@ -467,6 +478,36 @@ for uki in "$MNT"/boot/EFI/Linux/*.efi "$loader_esp"/EFI/Linux/*.efi; do
     if [ -e "$uki" ]; then check_uki "$uki"; fi
 done
 note "boot loader and image in place, for $root"
+
+step "Secure Boot"
+# Ours and Microsoft's keys, so Windows and a graphics card's own firmware still start. In Setup Mode they go in now;
+# otherwise systemd-boot puts them in by itself the first time the firmware is in Setup Mode (keys cleared there).
+# Boot images are signed by mkinitcpio's sbctl hook as they're made, not kept in sbctl's list: update-guard renames them
+for f in "$MNT"/boot/EFI/Linux/*.efi; do
+    if [ -e "$f" ]; then inside sbctl sign "${f#"$MNT"}" >/dev/null; fi
+done
+inside sbctl sign -s "${loader_esp#"$MNT"}/EFI/systemd/systemd-bootx64.efi" >/dev/null
+# Firmware updates start from fwupd's own EFI file
+fw=/usr/lib/fwupd/efi/fwupdx64.efi
+if [ -e "$MNT$fw" ]; then inside sbctl sign -s -o "$fw.signed" "$fw" >/dev/null; fi
+keys="$loader_esp/loader/keys/auto"
+mkdir -p "$keys"
+inside sh -c 'cd /tmp && sbctl enroll-keys --microsoft --export auth >/dev/null && mv PK.auth KEK.auth db.auth /var/lib/sbctl/'
+cp "$MNT"/var/lib/sbctl/{PK,KEK,db}.auth "$keys/"
+grep -q '^secure-boot-enroll' "$loader_esp/loader/loader.conf" || echo "secure-boot-enroll force" >> "$loader_esp/loader/loader.conf"
+sb_state="$(inside sbctl status --json 2>/dev/null || true)"
+if grep -q '"setup_mode": true' <<<"$sb_state"; then
+    if inside sbctl enroll-keys --microsoft >/tmp/sbctl.log 2>&1; then
+        note "keys are in the firmware; Secure Boot is on from the next start (if not, turn it on in the firmware setup)"
+    else
+        note "the firmware didn't take the keys now (log: /tmp/sbctl.log); systemd-boot puts them in at the next start"
+    fi
+elif grep -q '"secure_boot": true' <<<"$sb_state"; then
+    note "Secure Boot is on with the firmware's own keys: Vyntaris starts once it's off, or the keys are cleared"
+else
+    note "signed and ready. To turn it on: in the firmware setup clear the Secure Boot keys (Setup Mode) and turn"
+    note "Secure Boot on; Vyntaris puts its keys in by itself at the next start. With Windows, have its BitLocker key."
+fi
 
 step "Cleaning up"
 rm -rf "$MNT/home/$INSTALL_USER/.cache" "$MNT/root/.cache"

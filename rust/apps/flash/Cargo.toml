@@ -1,0 +1,19 @@
+[package]
+name = "vyntaris-flash"
+description = "Flash: an ISO or disk image written to a USB stick, and checked"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+vyntaris-core.workspace = true
+vyntaris-ui.workspace = true
+gtk.workspace = true
+adw.workspace = true
+gio.workspace = true
+serde_json.workspace = true
+libc.workspace = true
+
+[[bin]]
+name = "vyntaris-flash"
+path = "src/main.rs"

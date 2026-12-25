@@ -1464,6 +1464,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "vyntaris-flash"
+version = "0.2.0"
+dependencies = [
+ "gio",
+ "gtk4",
+ "libadwaita",
+ "libc",
+ "serde_json",
+ "vyntaris-core",
+ "vyntaris-ui",
+]
+
+[[package]]
 name = "vyntaris-health"
 version = "0.2.0"
 dependencies = [
