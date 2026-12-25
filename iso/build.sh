@@ -17,9 +17,9 @@ fi
 $SUDO rm -rf "$WORK"
 mkdir -p "$WORK" "$OUT"
 profile="$WORK/profile"
-cp -r /usr/share/archiso/configs/releng "$profile"
+cp -R /usr/share/archiso/configs/releng "$profile"
 
-cp -rT "$ISO/airootfs" "$profile/airootfs"
+cp -RT "$ISO/airootfs" "$profile/airootfs"
 sed -i 's/ kms / /' "$profile/airootfs/etc/mkinitcpio.conf.d/archiso.conf"
 grep -q ' kms ' "$profile/airootfs/etc/mkinitcpio.conf.d/archiso.conf" && { echo "kms is still in the ISO's initramfs" >&2; exit 1; }
 repo="$profile/airootfs/opt/vyntaris-repo"
@@ -42,7 +42,7 @@ cp "$REPO/config/installer/config/Config.qml" "$REPO/config/quickshell/config/Th
     "$REPO/config/quickshell/config/Tr.qml" "$REPO/config/quickshell/config/Palettes.js" \
     "$REPO/config/quickshell/config/Motion.js" "$inst/config/"
 cp "$REPO"/config/quickshell/components/* "$inst/components/"
-cp -r "$REPO/config/quickshell/i18n" "$inst/"
+cp -R "$REPO/config/quickshell/i18n" "$inst/"
 cp "$REPO/config/quickshell/assets/wallpapers/default.jpg" "$inst/wallpaper.jpg"
 cp "$REPO/packages.txt" "$ISO/base-packages" "$inst/"
 mkdir -p "$profile/airootfs/usr/share/icons"

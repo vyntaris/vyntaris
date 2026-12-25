@@ -6,7 +6,7 @@ R="$(cd "$(dirname "$0")/.." && pwd)"
 S="$(mktemp -d "${TMPDIR:-/tmp}/vyntaris-readme.XXXXXX")"
 rm -rf "$S"; mkdir -p "$S/nest" "$S/shots"
 Q=$S/q; H=$S/home; O=$S/shots
-cp -r "$R/config/quickshell" "$Q"
+cp -R "$R/config/quickshell" "$Q"
 grep -rl '/usr/share/backgrounds/vyntaris' "$Q" | xargs sed -i "s|/usr/share/backgrounds/vyntaris|$Q/assets/wallpapers|g"
 sed -i 's|readonly property string me: Quickshell.env("USER")|readonly property string me: "Vyntaris"|' "$Q/services/Accounts.qml"
 sed -i 's#(Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/shell-locked"#Quickshell.env("HOME") + "/shell-locked"#' "$Q/services/LockState.qml"
@@ -38,13 +38,13 @@ for f in crashes-seen errors-seen; do echo $(( $(date +%s) * 1000000 )) > "$H/.l
 ln -s "$HOME/.local/share/applications" "$H/.local/share-apps" 2>/dev/null
 mkdir -p "$H/.local/share"; ln -s "$HOME/.local/share/icons" "$H/.local/share/icons" 2>/dev/null
 cp "$HOME/.config/kitty/"* "$H/.config/kitty/" 2>/dev/null
-cp -r "$HOME/.config/qt6ct/." "$H/.config/qt6ct/"
+cp -R "$HOME/.config/qt6ct/." "$H/.config/qt6ct/"
 mkdir -p "$H/.config/gtk-3.0" "$H/.config/gtk-4.0" "$H/.config/dconf"
 cp "$HOME/.config/gtk-3.0/gtk.css" "$HOME/.config/gtk-3.0/settings.ini" "$H/.config/gtk-3.0/" 2>/dev/null
 cp "$HOME/.config/gtk-4.0/"* "$H/.config/gtk-4.0/" 2>/dev/null
 cp "$HOME/.config/dconf/user" "$H/.config/dconf/user"
 chrome="$(find "$HOME/.config/mozilla" "$HOME/.mozilla" -maxdepth 4 -name chrome -type d 2>/dev/null | head -n1)"
-[ -n "$chrome" ] && cp -r "$chrome" "$H/.mozilla-shots/chrome"
+[ -n "$chrome" ] && cp -R "$chrome" "$H/.mozilla-shots/chrome"
 python3 -I - "$H" "$HOME/.config/quickshell/settings.json" <<'PYEND'
 import json, sys
 h, mine = sys.argv[1], sys.argv[2]
