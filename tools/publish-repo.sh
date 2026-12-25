@@ -40,7 +40,7 @@ cp "$here/system/keyring/vyntaris.gpg" vyntaris.gpg
 check="$(mktemp -d)"
 GNUPGHOME="$check" gpg --batch --quiet --import vyntaris.gpg
 for f in ./*.pkg.tar.zst vyntaris.db vyntaris.files; do
-    GNUPGHOME="$check" gpg --batch --status-fd 1 --verify "$f.sig" "$f" 2>/dev/null | grep -q "VALIDSIG $key" ||
+    { said="$(GNUPGHOME="$check" gpg --batch --status-fd 1 --verify "$f.sig" "$f" 2>/dev/null)" && grep -q "VALIDSIG $key" <<<"$said"; } ||
         { echo "the signature of $f doesn't check out" >&2; exit 1; }
 done
 rm -rf "$check"

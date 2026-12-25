@@ -2,7 +2,7 @@
 set -euo pipefail
 T() { /usr/lib/vyntaris/json tr "$@" 2>/dev/null || printf '%s' "$1"; }
 sudo pacman -S --needed --noconfirm sbctl
-if ! sudo sbctl status | grep -q "Setup Mode:.*Enabled"; then
+if ! grep -q "Setup Mode:.*Enabled" <<<"$(sudo sbctl status)"; then
     T "The firmware is not in Setup Mode: reset the Secure Boot keys in the firmware setup first." >&2
     sudo sbctl status
     exit 1
