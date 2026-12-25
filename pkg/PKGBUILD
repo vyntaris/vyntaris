@@ -63,16 +63,16 @@ package() {
     install -Dm755 "$srcdir/target/release/vyntaris-json" "$d/usr/lib/vyntaris/json"
 
     install -d "$d/etc/xdg/quickshell"
-    cp -r "$r/config/quickshell" "$d/etc/xdg/quickshell/vyntaris"
+    cp -R "$r/config/quickshell" "$d/etc/xdg/quickshell/vyntaris"
     rm -rf "$d/etc/xdg/quickshell/vyntaris/settings.json" "$d/etc/xdg/quickshell/vyntaris/assets/wallpapers"
     find "$d/etc/xdg/quickshell/vyntaris" -name __pycache__ -prune -exec rm -rf {} +
     install -Dm644 -t "$d/usr/share/backgrounds/vyntaris" "$r"/config/quickshell/assets/wallpapers/*
 
     install -d "$d/usr/share/vyntaris/hypr"
-    cp -r "$r/config/hypr/hyprland.lua" "$r/config/hypr/lib" "$d/usr/share/vyntaris/hypr/"
+    cp -R "$r/config/hypr/hyprland.lua" "$r/config/hypr/lib" "$d/usr/share/vyntaris/hypr/"
 
     install -d "$d/usr/share/vyntaris/greeter"
-    cp -r "$r/config/greeter/." "$d/usr/share/vyntaris/greeter/"
+    cp -R "$r/config/greeter/." "$d/usr/share/vyntaris/greeter/"
     install -Dm644 -t "$d/usr/share/vyntaris/greetd" "$r/system/greetd/config.toml" "$r/system/greetd/hyprland.lua"
 
     install -Dm644 -t "$d/usr/share/vyntaris/plymouth" "$r/system/plymouth/island.script.in"
@@ -80,7 +80,7 @@ package() {
     install -Dm755 "$srcdir/target/release/vyntaris-splash" "$d/usr/lib/vyntaris/splash-render"
 
     install -Dm644 -t "$d/usr/share/vyntaris/zsh" "$r/home/zshrc" "$r/home/zprofile" "$r/home/p10k.zsh"
-    cp -r "$srcdir/powerlevel10k" "$d/usr/share/vyntaris/zsh/powerlevel10k"
+    cp -R "$srcdir/powerlevel10k" "$d/usr/share/vyntaris/zsh/powerlevel10k"
     rm -rf "$d"/usr/share/vyntaris/zsh/powerlevel10k/{.git,.gitattributes,.gitignore,Makefile,font.md,README.md,powerlevel10k.png}
     rm -rf "$d"/usr/share/vyntaris/zsh/powerlevel10k/gitstatus/{.vscode,.gitignore,.clang-format,docs,src,deps,Makefile,build}
     install -Dm644 "$r/home/skel-zshrc" "$d/etc/skel/.zshrc"
@@ -166,7 +166,7 @@ package() {
     install -Dm644 -t "$d/usr/share/applications" "$r"/config/applications/*.desktop
     gzip -c "$r/system/store-apps.xml" | install -Dm644 /dev/stdin "$d/usr/share/swcatalog/xml/vyntaris.xml.gz"
     install -d "$d/usr/share/icons"
-    cp -r "$r/config/icons/Bibata-Modern-Ice" "$d/usr/share/icons/"
+    cp -R "$r/config/icons/Bibata-Modern-Ice" "$d/usr/share/icons/"
     install -Dm644 "$r/system/vyntaris-logo.svg" "$d/usr/share/icons/hicolor/scalable/apps/vyntaris.svg"
     install -Dm644 "$r/system/vyntaris-logo.svg" "$d/usr/share/pixmaps/vyntaris.svg"
     install -Dm644 "$r/system/vyntaris-logo-symbolic.svg" "$d/usr/share/icons/hicolor/symbolic/apps/vyntaris-symbolic.svg"

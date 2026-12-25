@@ -209,7 +209,7 @@ early_kms() {
         esac
     done
     # Installed from the USB, the screen still runs on nouveau, but NVIDIA's driver takes it from the next start
-    if [[ " $early " == *" nouveau "* ]] && pacman -Qq nvidia-open nvidia-open-dkms nvidia nvidia-dkms nvidia-open-lts nvidia-lts 2>/dev/null | grep -q .; then
+    if [[ " $early " == *" nouveau "* ]] && grep -q . <<<"$(pacman -Qq nvidia-open nvidia-open-dkms nvidia nvidia-dkms nvidia-open-lts nvidia-lts 2>/dev/null)"; then
         early="${early/ nouveau/} nvidia nvidia_modeset nvidia_uvm nvidia_drm"
     fi
     [ -n "${early// }" ] || return 0
@@ -499,7 +499,7 @@ fi
 step "First Timeshift snapshot"
 if [ "$in_chroot" = 1 ]; then
     note "taken before the first upgrade"
-elif ! timeshift --list --scripted 2>/dev/null | grep -q 'installed'; then
+elif ! grep -q 'installed' <<<"$(timeshift --list --scripted 2>/dev/null)"; then
     timeshift --create --scripted --comments "installed" --tags O >/dev/null || true
     "$LIB/snapshots" >/dev/null 2>&1 || true
 fi

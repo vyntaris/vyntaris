@@ -209,7 +209,7 @@ run() {
     echo ":: $1"
     rm -rf "$S"; mkdir -p "$H/.config/quickshell" "$H/.config/qt6ct" "$H/.local/share" "$H/.local/state/quickshell/by-shell/vyntaris" "$H/Pictures" "$S/shots"
     cp "$OUT/ui-pointer" "$S/ui-pointer"
-    cp -r "$R/config/quickshell" "$Q"
+    cp -R "$R/config/quickshell" "$Q"
     grep -rl '/usr/share/backgrounds/vyntaris' "$Q/config" "$Q/modules" | xargs sed -i "s|/usr/share/backgrounds/vyntaris|$Q/assets/wallpapers|g"
     printf '%s\n' "$3" > "$H/.config/quickshell/settings.json"
     # Nothing leaves the test: a page that would open is only written down, and the wiki can be absent.
