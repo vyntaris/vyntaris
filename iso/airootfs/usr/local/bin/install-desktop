@@ -52,7 +52,7 @@ until online; do
         [ -n "${INSTALL_YES:-}" ] || read -rp "   Press Enter to install from this USB without internet, or type w to connect first: " answer
         if [ "$answer" != w ]; then use_usb; break; fi
     fi
-    if ! nmcli -t -f TYPE device 2>/dev/null | grep -qx wifi; then
+    if ! grep -qx wifi <<<"$(nmcli -t -f TYPE device 2>/dev/null)"; then
         read -rp "   Plug in a network cable and press Enter to try again… " _
         continue
     fi
@@ -96,7 +96,7 @@ taken_user() {
 }
 while :; do
     ask INSTALL_USER "User name (lowercase)" ""
-    if ! printf '%s' "$INSTALL_USER" | LC_ALL=C grep -qxE '[a-z_][a-z0-9_-]{0,31}'; then why="user names are lowercase letters, digits, - and _"
+    if ! LC_ALL=C grep -qxE '[a-z_][a-z0-9_-]{0,31}' <<<"$INSTALL_USER"; then why="user names are lowercase letters, digits, - and _"
     elif taken_user "$INSTALL_USER"; then why="the system has a user called $INSTALL_USER: another name"
     else break; fi
     [ -n "${INSTALL_YES:-}" ] && die "$why"
@@ -113,7 +113,7 @@ password="$INSTALL_PASSWORD"
 unset INSTALL_PASSWORD p1 p2
 while :; do
     ask INSTALL_HOSTNAME "Computer name" "vyntaris"
-    printf '%s' "$INSTALL_HOSTNAME" | LC_ALL=C grep -qxE '[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?' && break
+    LC_ALL=C grep -qxE '[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?' <<<"$INSTALL_HOSTNAME" && break
     why="a computer name is letters, digits and - (not at either end), without spaces"
     [ -n "${INSTALL_YES:-}" ] && die "$why"
     note "$why"; INSTALL_HOSTNAME=""
@@ -184,7 +184,7 @@ elif [ "$INSTALL_MODE" != erase ]; then
         most=$(( (sh[size] - sh[min]) / 1000000000 ))
         [ "$most" -ge 30 ] || die "$INSTALL_PART can give only $most GB (its files need the rest); Vyntaris needs 30"
         ask INSTALL_ROOM "How many GB for Vyntaris (30 to $most)" "$(( most < 100 ? most : 100 ))"
-        printf '%s' "$INSTALL_ROOM" | grep -qxE '[0-9]+' && [ "$INSTALL_ROOM" -ge 30 ] && [ "$INSTALL_ROOM" -le "$most" ] ||
+        grep -qxE '[0-9]+' <<<"$INSTALL_ROOM" && [ "$INSTALL_ROOM" -ge 30 ] && [ "$INSTALL_ROOM" -le "$most" ] ||
             die "between 30 and $most GB"
         shrink_keep=$(( sh[size] - INSTALL_ROOM * 1000000000 ))
         room=$(( INSTALL_ROOM * 1000000000 ))

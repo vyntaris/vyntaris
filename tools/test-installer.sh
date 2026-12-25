@@ -81,11 +81,11 @@ benign=(
 js() { node -e 'const r = new RegExp(process.argv[1], "i"); process.stdout.write(r.test(process.argv[2]) ? "y" : "n")' "$ui" "$1"; }
 have_node=""; command -v node >/dev/null && have_node=1
 for l in "${keyish[@]}"; do
-    if printf '%s\n' "$l" | grep -qiE "$key_error"; then ok "key error: ${l:7:52}"; else no "missed by the installer: $l"; fi
+    if grep -qiE "$key_error" <<<"$l"; then ok "key error: ${l:7:52}"; else no "missed by the installer: $l"; fi
     [ -z "$have_node" ] || [ "$(js "$l")" = y ] || no "missed by the window: $l"
 done
 for l in "${benign[@]}"; do
-    if printf '%s\n' "$l" | grep -qiE "$key_error"; then no "taken for a key error: $l"; else ok "not a key error: ${l:0:52}"; fi
+    if grep -qiE "$key_error" <<<"$l"; then no "taken for a key error: $l"; else ok "not a key error: ${l:0:52}"; fi
     [ -z "$have_node" ] || [ "$(js "$l")" = n ] || no "the window takes it for a key error: $l"
 done
 [ -n "$have_node" ] || echo "   skip  the window's regex (no node)"

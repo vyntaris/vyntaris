@@ -76,7 +76,7 @@ s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.sendall((sys.argv[2
 failed=0
 lastroot=""
 while IFS=: read -r name disk prep mode part want; do
-    if [ "$#" -gt 0 ] && ! printf '%s\n' "$@" | grep -qx "$name"; then continue; fi
+    if [ "$#" -gt 0 ] && ! grep -qx "$name" <<<"$(printf '%s\n' "$@")"; then continue; fi
     [ "$part" = lastroot ] && part="$lastroot"
     log="$OUT/$name"
     echo ":: $name"
