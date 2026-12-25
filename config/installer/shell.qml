@@ -370,7 +370,7 @@ ShellRoot {
         ["Graphics", 0.81, Tr.t("Drivers")], ["NVIDIA", 0.83, Tr.t("Drivers")], ["Timeshift", 0.85, Tr.t("Desktop")],
         ["Apps run", 0.86, Tr.t("Desktop")], ["Login screen", 0.87, Tr.t("Login screen")], ["AUR helper", 0.88, Tr.t("Desktop")],
         ["Quiet boot", 0.91, Tr.t("Graphical boot")], ["Boot splash", 0.92, Tr.t("Graphical boot")], ["Boot images", 0.94, Tr.t("Graphical boot")],
-        ["First Timeshift", 0.97, Tr.t("First snapshot")], ["Cleaning up", 0.98, Tr.t("Finishing")]
+        ["First Timeshift", 0.97, Tr.t("First snapshot")], ["Secure Boot", 0.975, Tr.t("Secure Boot")], ["Cleaning up", 0.98, Tr.t("Finishing")]
     ]
     property int markIndex: -1
     // Only then is fix-keyring the answer
@@ -477,7 +477,7 @@ ShellRoot {
     Process {
         id: installer
         command: root.preview
-            ? ["sh", "-c", "for s in Partitions 'Base system' Settings 'User x' 'Boot loader' Vyntaris Services Firewall Graphics Timeshift 'Login screen' 'Quiet boot' 'Boot splash' 'Boot images' 'First Timeshift snapshot' 'Cleaning up'; do printf ':: %s\\n' \"$s\"; for i in 1 2 3; do echo \"   preview: $s $i\"; sleep 0.4; done; done; echo ':: Done'"]
+            ? ["sh", "-c", "for s in Partitions 'Base system' Settings 'User x' 'Boot loader' Vyntaris Services Firewall Graphics Timeshift 'Login screen' 'Quiet boot' 'Boot splash' 'Boot images' 'First Timeshift snapshot' 'Secure Boot' 'Cleaning up'; do printf ':: %s\\n' \"$s\"; for i in 1 2 3; do echo \"   preview: $s $i\"; sleep 0.4; done; done; echo ':: Done'"]
             : ["bash", "-c", "set -o pipefail; script -qefc 'install-desktop < /dev/null' /dev/null | stdbuf -oL tr '\\r' '\\n'"]
         environment: ({
             INSTALL_YES: "1", INSTALL_DISK: root.disk, INSTALL_USER: root.user, INSTALL_PASSWORD: root.pass,

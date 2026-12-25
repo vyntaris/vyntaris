@@ -397,6 +397,14 @@ the last backup went, the one under way and how far it has got, the Drive's spac
 files back from. What it sets (when, which folders) is the shell's settings, so the island and the leaving
 screen follow it.
 
+### Flash
+
+Flash (`rust/apps/flash`) writes an ISO or disk image to a USB stick and reads it back to check it, byte
+by byte. It lists only USB sticks and memory cards, never a disk the running system is on, and picks the
+stick itself when one is plugged in. An image can be dropped on it or opened from the file manager. It
+says when an ISO won't start from a stick (Windows' ISOs don't). The stick is opened through udisks,
+which asks for the password: nothing of Flash's runs as root.
+
 ### Dr. Help
 
 Dr. Help looks the system over the way the Arch Wiki's System maintenance page asks. It says what it
@@ -854,7 +862,12 @@ the firewall follow the new version (the firewall loaded again at once with `nft
   DatabaseOptional`); the package brings its key into pacman's keyring (`system/keyring`).
 - An nftables firewall (`system/nftables.conf`): nothing comes in that wasn't asked for, except what the
   phone link and printing need on the local network.
-- Secure Boot can be set up with `vyntaris-secure-boot` (sbctl).
+- Secure Boot with its own keys (sbctl), next to Microsoft's so Windows and graphics cards' firmware
+  still start. The installer makes the keys and signs systemd-boot and the boot image; sbctl's hooks sign
+  them again after every update. If the firmware is in Setup Mode the keys go in during the install;
+  otherwise systemd-boot puts them in by itself (`loader/keys/auto`) the first time the Secure Boot keys
+  are cleared in the firmware setup. Turning Secure Boot on is the firmware's own switch.
+  `vyntaris-secure-boot` does the same on a system installed before.
 - Nothing is sent anywhere unasked: the weather and exchange rates are fetched only for what you open or
   type; problem reports are shown before they go.
 - The privacy dot says when the microphone, a camera or the screen is in use, and by whom.

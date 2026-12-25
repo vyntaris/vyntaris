@@ -10,6 +10,14 @@ USER_NAME=tester
 USER_PASS="test"
 OVMF_CODE=/usr/share/edk2/x64/OVMF_CODE.4m.fd
 OVMF_VARS=/usr/share/edk2/x64/OVMF_VARS.4m.fd
+# VM_SECURE_BOOT: firmware with Secure Boot, its keys cleared (Setup Mode): the installer puts Vyntaris's in
+secure=()
+if [ -n "${VM_SECURE_BOOT:-}" ]; then
+    OVMF_CODE=/usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd
+    secure=(-machine smm=on -global driver=cfi.pflash01,property=secure,value=on)
+    # Once Secure Boot is on, the ISO's kernel started straight by QEMU isn't signed
+    VM_NO_REPAIR=1
+fi
 
 [ -f "$ISO" ] || { echo "no ISO (build one with iso/build.sh)" >&2; exit 1; }
 mkdir -p "$OUT"
@@ -17,7 +25,7 @@ kvm=(); [ -w /dev/kvm ] && kvm=(-enable-kvm -cpu host)
 cpus=$(( $(nproc) - 1 )); [ "$cpus" -gt 4 ] && cpus=4; [ "$cpus" -lt 1 ] && cpus=1
 renice -n 5 $$ >/dev/null 2>&1 || true
 ionice -c 3 -p $$ >/dev/null 2>&1 || true
-common=("${kvm[@]}" -machine q35 -m "${VM_MEM:-4096}" -smp "$cpus"
+common=("${kvm[@]}" -machine q35 "${secure[@]}" -m "${VM_MEM:-4096}" -smp "$cpus"
     -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE"
     -drive "if=pflash,format=raw,file=$OUT/vars.fd"
     -drive "file=$OUT/disk.qcow2,if=virtio,format=qcow2"
@@ -227,6 +235,7 @@ boot_check() {
     grep -a "^CI:" "$OUT/check.log" | sed 's/^CI: /   /' || true
     cp "$OUT/check.log" "$OUT/$round-check.log"; cp "$OUT/boot.log" "$OUT/$round-boot.log"
     seen "CI: CHECK-RESULT=ok" || { echo "the installed system didn't check out (see above, $OUT/$round-check.log)" >&2; exit 1; }
+    [ -z "${VM_SECURE_BOOT:-}" ] || seen "CI: SECURE-BOOT=on" || { echo "it didn't start with Secure Boot on" >&2; exit 1; }
 }
 seen() { grep -aq "$1" "$OUT/check.log" 2>/dev/null; }
 wait_seen() {
