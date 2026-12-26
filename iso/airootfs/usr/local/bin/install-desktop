@@ -376,7 +376,11 @@ note "firmware: ${firmware[*]#linux-firmware-}"
 
 # The system as the ISO was built, not as this session changed it: the ISO's own squashfs, read-only
 mountpoint -q "$SOURCE" || {
-    sfs="$(ls /run/archiso/copytoram/airootfs.sfs /run/archiso/bootmnt/*/x86_64/airootfs.sfs 2>/dev/null | head -n1)"
+    # A loop, not ls: one of the two is always missing, and with pipefail ls's complaint about it would stop here
+    sfs=""
+    for f in /run/archiso/copytoram/airootfs.sfs /run/archiso/bootmnt/*/x86_64/airootfs.sfs; do
+        [ -f "$f" ] && { sfs="$f"; break; }
+    done
     [ -n "$sfs" ] || die "the ISO's system (airootfs.sfs) isn't here: is this the Vyntaris ISO?"
     mkdir -p "$SOURCE"
     mount -t squashfs -o ro,loop "$sfs" "$SOURCE" || die "$sfs can't be read: the USB stick may be damaged"
