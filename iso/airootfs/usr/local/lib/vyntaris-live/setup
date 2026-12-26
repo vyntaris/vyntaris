@@ -5,7 +5,9 @@
 set -euo pipefail
 L=/usr/local/lib/vyntaris-live
 h=/home/live
+say() { echo "   live: $*"; }
 
+say "the user"
 useradd -D -s /usr/bin/zsh >/dev/null
 id live >/dev/null 2>&1 || useradd -m -G wheel -s /usr/bin/zsh -c Vyntaris live
 passwd -d live >/dev/null
@@ -13,12 +15,14 @@ passwd -d live >/dev/null
 printf 'Defaults:live !use_pty\nlive ALL=(ALL:ALL) NOPASSWD: ALL\n' > /etc/sudoers.d/00-live
 chmod 440 /etc/sudoers.d/00-live
 
+say "autologin and services"
 install -d /etc/systemd/system/getty@tty1.service.d
 sed 's/@USER@/live/' /usr/share/vyntaris/autologin.conf > /etc/systemd/system/getty@tty1.service.d/autologin.conf
 for u in NetworkManager.service bluetooth.service power-profiles-daemon.service systemd-timesyncd.service systemd-oomd.service; do
-    systemctl enable "$u" >/dev/null 2>&1 || true
+    timeout 60 systemctl enable "$u" </dev/null >/dev/null 2>&1 || true
 done
 
+say "the home folder"
 install -m644 "$L/zprofile" "$h/.zprofile"
 touch "$h/.hushlogin"
 install -d "$h/.config/quickshell" "$h/.config/systemd/user/vyntaris-session.target.wants"
@@ -28,7 +32,10 @@ ln -sf ../vyntaris-live-installer.service "$h/.config/systemd/user/vyntaris-sess
 # No lock after a while: live has no password to unlock with, and an install takes a while
 ln -sf /dev/null "$h/.config/systemd/user/hypridle.service"
 chown -R live:live "$h"
+say "vyntaris-user-setup"
 # Bounded: there's no session or D-Bus in here, and nothing of it may hold the build up
 timeout 180 runuser -u live -- env HOME="$h" LANG=C.UTF-8 vyntaris-user-setup </dev/null >/dev/null 2>&1 ||
     echo "vyntaris-user-setup didn't finish here; the session runs it at login"
-/usr/lib/vyntaris/hypr-walls.sh "$h/.config/quickshell/settings.json" >/dev/null 2>&1 || true
+say "Hyprland's wallpaper"
+timeout 60 /usr/lib/vyntaris/hypr-walls.sh "$h/.config/quickshell/settings.json" </dev/null >/dev/null 2>&1 || true
+say "done"
