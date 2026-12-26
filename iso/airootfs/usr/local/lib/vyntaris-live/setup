@@ -31,6 +31,9 @@ install -m644 "$L/vyntaris-live-installer.service" "$h/.config/systemd/user/"
 ln -sf ../vyntaris-live-installer.service "$h/.config/systemd/user/vyntaris-session.target.wants/"
 # No lock after a while: live has no password to unlock with, and an install takes a while
 ln -sf /dev/null "$h/.config/systemd/user/hypridle.service"
+# What "yay --save --removemake" would write: run here, inside pacman's transaction, yay waits for its lock until killed
+install -d "$h/.config/yay"
+printf '{\n  "removemake": "yes"\n}\n' > "$h/.config/yay/config.json"
 chown -R live:live "$h"
 say "vyntaris-user-setup"
 # Bounded: there's no session or D-Bus in here, and nothing of it may hold the build up

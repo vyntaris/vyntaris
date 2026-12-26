@@ -38,6 +38,9 @@ echo LANG=C.UTF-8 > "$profile/airootfs/etc/locale.conf"
 cp -RT "$ISO/airootfs" "$profile/airootfs"
 sed -i 's/ kms / /' "$profile/airootfs/etc/mkinitcpio.conf.d/archiso.conf"
 grep -q ' kms ' "$profile/airootfs/etc/mkinitcpio.conf.d/archiso.conf" && { echo "kms is still in the ISO's initramfs" >&2; exit 1; }
+# No booting over the network: its hooks need nbd and mkinitcpio-nfs-utils, which the live system doesn't have
+sed -i 's/ archiso_pxe_[a-z]*//g' "$profile/airootfs/etc/mkinitcpio.conf.d/archiso.conf"
+grep -q 'archiso_pxe' "$profile/airootfs/etc/mkinitcpio.conf.d/archiso.conf" && { echo "PXE hooks are still in the ISO's initramfs" >&2; exit 1; }
 
 # The package built from this tree, and yay beside it (a dependency), from a repository only the build sees
 repo="$WORK/repo"
