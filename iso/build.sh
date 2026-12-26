@@ -70,8 +70,7 @@ cp "$REPO"/config/quickshell/components/* "$inst/components/"
 cp -R "$REPO/config/quickshell/i18n" "$inst/"
 cp "$REPO/config/quickshell/assets/wallpapers/default.jpg" "$inst/wallpaper.jpg"
 cp "$REPO/packages.txt" "$ISO/base-packages" "$ISO/live-only" "$inst/"
-mkdir -p "$profile/airootfs/usr/share/icons"
-cp -a "$REPO/config/icons/Bibata-Modern-Ice" "$profile/airootfs/usr/share/icons/"
+# The cursor theme comes with the vyntaris package, which the live system has
 
 install -Dm644 "$REPO/system/os-release" "$profile/airootfs/etc/os-release"
 grep -rl "Arch Linux" "$profile/efiboot" "$profile/grub" "$profile/syslinux" 2>/dev/null |
