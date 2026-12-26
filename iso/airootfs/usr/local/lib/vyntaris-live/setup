@@ -28,6 +28,7 @@ ln -sf ../vyntaris-live-installer.service "$h/.config/systemd/user/vyntaris-sess
 # No lock after a while: live has no password to unlock with, and an install takes a while
 ln -sf /dev/null "$h/.config/systemd/user/hypridle.service"
 chown -R live:live "$h"
-runuser -u live -- env HOME="$h" LANG=C.UTF-8 vyntaris-user-setup >/dev/null 2>&1 ||
+# Bounded: there's no session or D-Bus in here, and nothing of it may hold the build up
+timeout 180 runuser -u live -- env HOME="$h" LANG=C.UTF-8 vyntaris-user-setup </dev/null >/dev/null 2>&1 ||
     echo "vyntaris-user-setup didn't finish here; the session runs it at login"
 /usr/lib/vyntaris/hypr-walls.sh "$h/.config/quickshell/settings.json" >/dev/null 2>&1 || true

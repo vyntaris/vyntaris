@@ -97,6 +97,9 @@ sed -i \
     "$profile/profiledef.sh"
 
 echo 'kernel_params_x86_64="cow_spacesize=2G"' >> "$profile/profiledef.sh"
+# zstd, not releng's xz: the whole desktop is in it now, and xz is slow to pack, to start apps from and to copy
+# onto the disk at install
+echo "airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '15' '-b' '1M')" >> "$profile/profiledef.sh"
 # The whole desktop is too big to copy into memory at every boot.
 grep -rl 'archisobasedir=%INSTALL_DIR%' "$profile/efiboot" "$profile/grub" "$profile/syslinux" 2>/dev/null |
     xargs -r sed -i 's/archisobasedir=%INSTALL_DIR%/& copytoram=n/'
