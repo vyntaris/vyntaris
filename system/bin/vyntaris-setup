@@ -163,7 +163,9 @@ disk_login() {
     local pam="$R/etc/pam.d/greetd" conf="$R/etc/systemd/system/greetd.service.d/disk-password.conf"
     grep -qs '\brd\.luks\.name=' "$R/etc/kernel/cmdline" && [ -f "$pam" ] || return 0
     grep -q pam_systemd_loadkey "$pam" ||
-        sed -i '0,/^auth.*include/ s//auth       [success=ignore default=1] pam_exec.so quiet \/usr\/lib\/vyntaris\/disk-password login-once\n-auth      optional     pam_systemd_loadkey.so\n&/' "$pam"
+        sed -i '0,/^auth.*include/ s//auth       [success=ignore ignore=ignore default=1] pam_exec.so quiet \/usr\/lib\/vyntaris\/disk-password login-once\n-auth      optional     pam_systemd_loadkey.so\n&/' "$pam"
+    # Written without ignore=ignore, it stopped the login screen itself
+    sed -i 's/\[success=ignore default=1\] pam_exec\.so quiet \/usr\/lib\/vyntaris\/disk-password/[success=ignore ignore=ignore default=1] pam_exec.so quiet \/usr\/lib\/vyntaris\/disk-password/' "$pam"
     install -d "${conf%/*}"
     printf '[Service]\nKeyringMode=inherit\n' > "$conf"
 }

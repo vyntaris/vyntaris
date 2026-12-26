@@ -59,6 +59,26 @@ same "Latin keyboards need no second one" "$(as_typed de <<<cbde-rtuv)" ""
 echo ":: the login right after the disk's password"
 pamline() { sed -n 's/.*\(auth .*login-once\).*/\1/p' "$REPO/system/bin/vyntaris-setup" | head -1; }
 [ -n "$(pamline)" ] && ok "PAM asks login-once first" || no "login-once isn't in PAM's file"
+# greetd starts the greeter without a login: PAM must let it, whatever login-once says
+greeter_starts() {
+    mkdir -p "$1"
+    printf 'auth requisite pam_nologin.so\n%s pam_exec.so quiet %s\nauth optional pam_permit.so\nauth required pam_permit.so\n' \
+        "$(sed -n 's/.*\(auth  *\[[^]]*\]\) pam_exec.so quiet .*login-once.*/\1/p' "$REPO/system/bin/vyntaris-setup" | head -1)" "$2" > "$1/greetd"
+    python3 - "$1" <<'PY'
+import ctypes, getpass, sys
+pam = ctypes.CDLL("libpam.so.0")
+Conv = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
+class Conversation(ctypes.Structure):
+    _fields_ = [("ask", Conv), ("data", ctypes.c_void_p)]
+talk, h = Conversation(Conv(lambda *a: 19), None), ctypes.c_void_p()
+if pam.pam_start_confdir(b"greetd", getpass.getuser().encode(), ctypes.byref(talk), sys.argv[1].encode(), ctypes.byref(h)):
+    sys.exit(2)
+sys.exit(pam.pam_setcred(h, 2))
+PY
+}
+for said in true false; do
+    greeter_starts "$T/pam-$said" "/bin/$said" && ok "the login screen starts (login-once: $said)" || no "PAM stops the login screen (login-once: $said)"
+done
 once() { (set -C; echo 1 > "$RUN/disk-login") 2>/dev/null; }
 once && ok "once" || no "not even once"
 once && no "twice" || ok "not twice"

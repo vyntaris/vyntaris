@@ -15,7 +15,12 @@ SPARE=$((32 * 1024 * 1024))
 log() { echo "vyntaris-encrypt: $*"; }
 # As it was: the system starts without encryption, and Settings still offers it
 leave() { log "$*"; rm -rf "$RUN/disk"; exit 0; }
-ask() { systemd-ask-password --timeout=0 --id=vyntaris-disk "Disk password" | tr -d '\n' > "$RUN/disk/pass"; [ -s "$RUN/disk/pass" ]; }
+# From the splash itself: through systemd, Enter without a password never comes back
+prompt() {
+    if plymouth --ping 2>/dev/null; then plymouth ask-for-password --prompt="Disk password"
+    else systemd-ask-password --timeout=0 --id=vyntaris-disk "Disk password"; fi
+}
+ask() { prompt | tr -d '\n' > "$RUN/disk/pass"; [ -s "$RUN/disk/pass" ]; }
 # This start's login asks as usual: the password isn't where PAM looks for it (disk-password login-once)
 keep() { cp "$RUN/disk/pass" "$RUN/disk-pass"; echo 1 > "$RUN/disk-login"; chmod 644 "$RUN/disk-login"; chmod 755 "$RUN"; rm -rf "$RUN/disk"; udevadm settle; }
 
