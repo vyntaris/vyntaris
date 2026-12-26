@@ -3,9 +3,9 @@ set -euo pipefail
 
 APPS=/usr/share/desktop-installer/packages.txt
 MNT=/mnt
-# Everything an install needs, on the ISO itself. Newer packages from the internet are better, so it's for when there's none.
-OFFLINE=/opt/vyntaris-offline
-OFFLINE_CONF=/tmp/offline-pacman.conf
+# What gets installed is the live system this runs in, copied from the ISO without what only the ISO has
+LIVE_ONLY=/usr/share/desktop-installer/live-only
+SOURCE=/run/vyntaris-source
 from_usb=""
 
 c_acc=$'\033[1;35m'; c_dim=$'\033[2m'; c_bold=$'\033[1m'; c_err=$'\033[1;31m'; c_off=$'\033[0m'
@@ -23,7 +23,7 @@ ask() {
     printf -v "$var" '%s' "${answer:-$default}"
 }
 
-[ "$(id -u)" -eq 0 ] || die "run this as root (the live ISO logs you in as root)"
+[ "$(id -u)" -eq 0 ] || die "run this as root: sudo install-desktop"
 [ -d /sys/firmware/efi ] || die "this machine booted in legacy BIOS mode; boot the USB in UEFI mode"
 [ -f "$APPS" ] || die "$APPS is missing: this script is meant for the Vyntaris ISO"
 # shellcheck source=/dev/null
@@ -36,12 +36,8 @@ ${c_acc}
    ${c_dim}Hyprland + Quickshell, Catppuccin. Ctrl+C at any question to get a shell instead.${c_off}
 EOF
 
-offline_ready() { [ -f "$OFFLINE/offline.db.tar.gz" ]; }
-use_usb() {
-    from_usb=1
-    # The packages come with the system that is running here, so they're trusted as much as it is.
-    printf '[options]\nArchitecture = auto\nSigLevel = Never\n\n[offline]\nServer = file://%s\n' "$OFFLINE" > "$OFFLINE_CONF"
-}
+offline_ready() { [ -f "$LIVE_ONLY" ]; }
+use_usb() { from_usb=1; }
 
 step "Internet"
 online() { curl -fsI --max-time 6 https://archlinux.org >/dev/null 2>&1; }
@@ -354,6 +350,9 @@ else
 fi
 
 step "Base system"
+inside() { arch-chroot "$MNT" "$@"; }
+# pacman's own key errors; not "checking keyring...", which every update says (the same in shell.qml)
+key_error='invalid or corrupted (package|database)|signature from|(unknown|marginal) trust|could not be (looked up|imported)|missing from keyring|keyring is not writable|GPGME error'
 ucode=""
 grep -q GenuineIntel /proc/cpuinfo && ucode=intel-ucode
 grep -q AuthenticAMD /proc/cpuinfo && ucode=amd-ucode
@@ -364,25 +363,7 @@ if [ -z "$from_usb" ]; then
 fi
 printf 'Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch\nServer = https://fastly.mirror.pkgbuild.com/$repo/os/$arch\n%s\n' \
     "$fast" > /etc/pacman.d/mirrorlist
-if [ -z "$from_usb" ]; then
-    note "refreshing the package signing keys…"
-    fix-keyring >/tmp/fix-keyring.log 2>&1 || {
-        note "could not refresh them, trying anyway (log: /tmp/fix-keyring.log)"
-        tail -n 5 /tmp/fix-keyring.log | sed 's/^/   /' || true
-    }
-fi
-# pacman's own key errors; not "checking keyring...", which every install says (the same in shell.qml)
-key_error='invalid or corrupted (package|database)|signature from|(unknown|marginal) trust|could not be (looked up|imported)|missing from keyring|keyring is not writable|GPGME error'
 mapfile -t apps < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$APPS" | grep -v '^$')
-# Reading text in pictures in the system's language (online; from a USB stick only English).
-if [ -z "$from_usb" ]; then
-    case "$INSTALL_LOCALE" in
-        sr_*@latin*) apps+=(tesseract-data-srp_latn) ;; sr_*) apps+=(tesseract-data-srp tesseract-data-srp_latn) ;;
-        hr_*) apps+=(tesseract-data-hrv) ;; de_*) apps+=(tesseract-data-deu) ;; fr_*) apps+=(tesseract-data-fra) ;;
-        it_*) apps+=(tesseract-data-ita) ;; pt_*) apps+=(tesseract-data-por) ;; es_*) apps+=(tesseract-data-spa) ;;
-        pl_*) apps+=(tesseract-data-pol) ;;
-    esac
-fi
 firmware=("${FIRMWARE[@]}")
 for dev in /sys/bus/pci/devices/*; do
     case "$(cat "$dev/class" 2>/dev/null)" in 0x03*) ;; *) continue ;; esac
@@ -392,32 +373,79 @@ for dev in /sys/bus/pci/devices/*; do
     esac
 done
 note "firmware: ${firmware[*]#linux-firmware-}"
-for try in 1 2 3 4 5; do
-    source_args=()
-    [ -z "$from_usb" ] || source_args=(-C "$OFFLINE_CONF")
-    if pacstrap -K "${source_args[@]}" "$MNT" "${BASE[@]}" "${firmware[@]}" $ucode "${apps[@]}" 2>&1 | tee /tmp/pacstrap.log; then
-        break
-    fi
-    if [ "$try" -ge 4 ] && [ -z "$from_usb" ] && offline_ready; then
-        note "the download keeps failing, installing from this USB instead"
-        use_usb
-        continue
-    fi
-    [ "$try" -ge 4 ] && die "could not download the base system (log: /tmp/pacstrap.log). Open a terminal, run fix-keyring --reset, then try again"
-    if grep -qiE "$key_error" /tmp/pacstrap.log; then
-        note "package signatures failed, rebuilding the keyring ($try)"
-        fix-keyring --reset >/tmp/fix-keyring.log 2>&1 || tail -n 5 /tmp/fix-keyring.log | sed 's/^/   /' || true
-        gpgconf --homedir "$MNT/etc/pacman.d/gnupg" --kill all 2>/dev/null || true
-        rm -rf "$MNT/etc/pacman.d/gnupg" || note "could not clear the new system's keyring, trying anyway"
-    else
-        note "download failed, trying again ($try)"
-    fi
-    sleep 5
+
+# The system as the ISO was built, not as this session changed it: the ISO's own squashfs, read-only
+mountpoint -q "$SOURCE" || {
+    # A loop, not ls: one of the two is always missing, and with pipefail ls's complaint about it would stop here
+    sfs=""
+    for f in /run/archiso/copytoram/airootfs.sfs /run/archiso/bootmnt/*/x86_64/airootfs.sfs; do
+        [ -f "$f" ] && { sfs="$f"; break; }
+    done
+    [ -n "$sfs" ] || die "the ISO's system (airootfs.sfs) isn't here: is this the Vyntaris ISO?"
+    mkdir -p "$SOURCE"
+    mount -t squashfs -o ro,loop "$sfs" "$SOURCE" || die "$sfs can't be read: the USB stick may be damaged"
+}
+note "copying it from this USB (a few minutes)"
+# The GUI's progress bar reads "copying (n/100)". /boot (empty in the ISO) and /efi are FAT, mounted already:
+# rsync couldn't give them a Linux owner and mode.
+if ! rsync -aHAX --numeric-ids --no-inc-recursive --info=progress2 --exclude-from="$LIVE_ONLY" --exclude=/boot --exclude=/efi \
+        "$SOURCE/" "$MNT/" 2>/tmp/copy.log |
+     stdbuf -oL tr '\r' '\n' | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+%$/ && $i + 0 != last) {
+         last = $i + 0; printf "   copying (%d/100)\n", last; fflush() } }'; then
+    tail -n 5 /tmp/copy.log | sed 's/^/   /' >&2
+    die "the system couldn't be copied to $root (log: /tmp/copy.log): the USB stick or the disk may be damaged"
+fi
+umount "$SOURCE" 2>/dev/null || true
+# archiso keeps the kernel out of the ISO's /boot; it's beside its modules
+for d in "$MNT"/usr/lib/modules/*/; do
+    [ "$(cat "$d/pkgbase" 2>/dev/null)" = linux ] && install -m644 "$d/vmlinuz" "$MNT/boot/vmlinuz-linux"
 done
+[ -s "$MNT/boot/vmlinuz-linux" ] || die "the kernel isn't in the copied system"
+install -m644 /etc/pacman.d/mirrorlist "$MNT/etc/pacman.d/mirrorlist"
+inside userdel live 2>/dev/null || true
+note "the package signing keys…"
+{ inside pacman-key --init && inside pacman-key --populate; } >/tmp/keys.log 2>&1 || die "the new system's package keys couldn't be set up (log: /tmp/keys.log)"
+gpgconf --homedir "$MNT/etc/pacman.d/gnupg" --kill all 2>/dev/null || true
+# Packages built after the ISO (tools/vm-test.sh), over the copied ones
+if [ -n "${INSTALL_PACKAGES:-}" ]; then
+    # shellcheck disable=SC2086
+    cp $INSTALL_PACKAGES "$MNT/tmp/" && inside sh -c 'pacman -U --noconfirm /tmp/*.pkg.tar.zst' >/dev/null || die "INSTALL_PACKAGES couldn't be installed"
+    rm -f "$MNT"/tmp/*.pkg.tar.zst
+fi
+
+# Only what this computer uses stays: the ISO has every graphics driver, both processors' microcode and all the
+# firmware, and what it needs only to boot and install from. The drivers kept are those Settings › Drivers would want.
+mapfile -t wanted < <(inside /usr/lib/vyntaris/drivers 2>/dev/null |
+    python3 -c 'import json, sys; print("\n".join(p for d in json.load(sys.stdin).get("devices", []) for p in d.get("packages", [])))' 2>/dev/null || true)
+mapfile -t keep < <(inside pacman -Qq "${BASE[@]}" "${firmware[@]}" $ucode "${apps[@]}" "${wanted[@]}" 2>/dev/null || true)
+[ "${#keep[@]}" -gt 10 ] || die "the copied system's packages can't be read"
+inside pacman -Qqe | inside pacman -D -q --asdeps - >/dev/null
+inside pacman -D -q --asexplicit "${keep[@]}" >/dev/null
+for _ in 1 2 3; do
+    mapfile -t gone < <(inside pacman -Qqdt || true)
+    [ "${#gone[@]}" -gt 0 ] || break
+    inside pacman -Rns --noconfirm "${gone[@]}" >/tmp/prune.log 2>&1 || { note "not all of what only the ISO needs could be removed (log: /tmp/prune.log)"; break; }
+done
+note "$(inside pacman -Qq | wc -l) packages"
+
+if [ -z "$from_usb" ]; then
+    # Package lists for what comes next (drivers), and reading text in pictures in the system's language
+    if ! inside pacman -Sy >/tmp/sync.log 2>&1; then
+        if grep -qiE "$key_error" /tmp/sync.log; then note "the package signatures didn't check out (log: /tmp/sync.log); updates come later"
+        else note "couldn't reach the package mirrors; updates come later"; fi
+    fi
+    ocr=()
+    case "$INSTALL_LOCALE" in
+        sr_*@latin*) ocr=(tesseract-data-srp_latn) ;; sr_*) ocr=(tesseract-data-srp tesseract-data-srp_latn) ;;
+        hr_*) ocr=(tesseract-data-hrv) ;; de_*) ocr=(tesseract-data-deu) ;; fr_*) ocr=(tesseract-data-fra) ;;
+        it_*) ocr=(tesseract-data-ita) ;; pt_*) ocr=(tesseract-data-por) ;; es_*) ocr=(tesseract-data-spa) ;;
+        pl_*) ocr=(tesseract-data-pol) ;;
+    esac
+    [ "${#ocr[@]}" = 0 ] || inside pacman -S --needed --noconfirm "${ocr[@]}" >/dev/null 2>&1 || true
+fi
 genfstab -U "$MNT" >> "$MNT/etc/fstab"
 
 step "Settings"
-inside() { arch-chroot "$MNT" "$@"; }
 ln -sf "/usr/share/zoneinfo/$INSTALL_TIMEZONE" "$MNT/etc/localtime"
 inside hwclock --systohc
 sed -i "s/^#\(en_US.UTF-8 \)/\1/; s/^#\($INSTALL_LOCALE \)/\1/" "$MNT/etc/locale.gen"

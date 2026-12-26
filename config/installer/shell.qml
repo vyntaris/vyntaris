@@ -102,6 +102,8 @@ ShellRoot {
         }
     }
     readonly property bool preview: Quickshell.env("USER") !== "root"
+    // Started from the live desktop (/usr/local/bin/installer): a window in it, which can be closed to try Vyntaris first
+    readonly property bool live: Quickshell.env("VYNTARIS_LIVE") === "1"
     readonly property var pages: ["Welcome", "Internet", "Language & keyboard", "Time zone", "You", "Disk", "Summary", "Installing"]
     // INSTALLER_PAGE and INSTALLER_MODE open a preview (not root) on one page, for screenshots
     property int page: preview ? Number(Quickshell.env("INSTALLER_PAGE") || 0) : 0
@@ -161,7 +163,7 @@ ShellRoot {
     property bool offlineReady: false
     Process {
         running: true
-        command: ["test", "-f", "/opt/vyntaris-offline/offline.db.tar.gz"]
+        command: ["test", "-f", Quickshell.shellPath("live-only")]
         onExited: code => root.offlineReady = code === 0
     }
     // Which Vyntaris this ISO installs, written next to the installer by iso/build.sh.
@@ -418,7 +420,7 @@ ShellRoot {
         const c = line.match(/\(\s*(\d+)\/(\d+)\)/);
         if (c && markIndex >= 0 && Number(c[2]) > 0) {
             const f = Number(c[1]) / Number(c[2]);
-            const part = /^\s*Total/.test(line) ? 0.6 * f : /installing|upgrading|reinstalling/.test(line) ? 0.6 + 0.4 * f : -1;
+            const part = /^\s*Total/.test(line) ? 0.6 * f : /installing|upgrading|reinstalling/.test(line) ? 0.6 + 0.4 * f : /^\s*copying/.test(line) ? f : -1;
             if (part >= 0) {
                 const from = marks[markIndex][1], to = markIndex + 1 < marks.length ? marks[markIndex + 1][1] : 1;
                 progress = Math.max(progress, from + (to - from) * part * 0.98);
@@ -660,7 +662,7 @@ ShellRoot {
     component Page: SlidePage { current: root.page }
 
     Variants {
-        model: Quickshell.screens
+        model: root.live ? [] : Quickshell.screens
         PanelWindow {
             id: win
             required property var modelData
@@ -683,6 +685,22 @@ ShellRoot {
                 active: win.primary
                 sourceComponent: card
             }
+        }
+    }
+
+    FloatingWindow {
+        id: liveWin
+        visible: root.live
+        title: "Vyntaris installer"
+        implicitWidth: 928
+        implicitHeight: 648
+        color: Theme.crust
+        // Closed while nothing runs: the live desktop stays, and the installer is in the launcher
+        onVisibleChanged: if (!visible && !installer.running && !repairRun.running) Qt.quit()
+        Loader {
+            anchors.fill: parent
+            active: root.live
+            sourceComponent: card
         }
     }
 
@@ -1550,6 +1568,11 @@ ShellRoot {
                         }
                         Item { Layout.fillWidth: true }
                         Button {
+                            visible: root.live && root.page === 0
+                            text: Tr.t("Try Vyntaris first")
+                            onClicked: Qt.quit()
+                        }
+                        Button {
                             visible: root.page < 6
                             primary: true
                             active: root.canLeave(root.page)
@@ -1607,6 +1630,7 @@ ShellRoot {
     IpcHandler {
         target: "installer"
         function quit(): void { if (root.result !== -1 || root.page !== 7) Qt.quit(); }
+        function show(): void { liveWin.visible = root.live; }
         function go(p: int): void { if (root.page !== 7 || root.result !== -1) root.page = Math.max(0, Math.min(6, p)); }
     }
 }

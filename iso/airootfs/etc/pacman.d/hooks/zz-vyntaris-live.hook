@@ -1,0 +1,14 @@
+# remove from airootfs!
+# The live system is set up once, at the end of the ISO build's only pacman transaction: archiso runs nothing else
+# inside it. releng's zzzz99 hook deletes this file afterwards (it looks for the line above).
+
+[Trigger]
+Operation = Install
+Type = Package
+Target = vyntaris
+
+[Action]
+Description = Setting up the live Vyntaris (user live, autologin)...
+When = PostTransaction
+Depends = vyntaris
+Exec = /usr/local/lib/vyntaris-live/setup

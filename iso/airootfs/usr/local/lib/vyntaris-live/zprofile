@@ -1,0 +1,15 @@
+# The live user's login on tty1: the desktop, or what the boot menu asked for instead
+if [ -z "$WAYLAND_DISPLAY" ] && [ "$XDG_VTNR" = 1 ] && [ ! -e /tmp/.live-started ]; then
+    touch /tmp/.live-started
+    if grep -qE '(^| )script=' /proc/cmdline; then
+        # An automated run (tools/vm-test.sh): archiso's script, as root
+        sudo -H bash /root/.automated_script.sh
+    elif grep -qE '(^| )installer=text( |$)' /proc/cmdline; then
+        sudo install-desktop
+    else
+        vyntaris-session || true
+        clear
+        echo "The desktop closed. Start it again: vyntaris-session"
+        echo "Or install from here: sudo install-desktop"
+    fi
+fi

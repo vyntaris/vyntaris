@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Install Vyntaris
+Name[sr]=Instaliraj Vyntaris
+Name[de]=Vyntaris installieren
+Comment=Put Vyntaris on this computer's disk
+Comment[sr]=Stavi Vyntaris na disk ovog računara
+Exec=/usr/local/bin/installer
+Icon=system-software-install
+Terminal=false
+Categories=System;
