@@ -31,6 +31,8 @@ post_upgrade() {
         install -m644 /usr/share/vyntaris/greetd/config.toml /etc/greetd/config.toml
     fi
     _global_once
+    # The disk's password: its PAM line, written without ignore=ignore, stopped the login screen after the next start
+    sed -i 's/\[success=ignore default=1\] pam_exec\.so quiet \/usr\/lib\/vyntaris\/disk-password/[success=ignore ignore=ignore default=1] pam_exec.so quiet \/usr\/lib\/vyntaris\/disk-password/' /etc/pam.d/greetd 2>/dev/null || true
     # Steam and Wine from the Store; the package lists come with the next update
     /usr/lib/vyntaris/multilib.sh /etc/pacman.conf || true
     # nvidia_drm took the card's PCI id too, and loaded the driver at boot: the card never slept
