@@ -1291,5 +1291,6 @@
  "{0} min left": "осталось {0} мин",
  "{0} plugged in": "вставлено: {0}",
  "{0} s left": "осталось {0} с",
- "{0} · too small for this image": "{0} · мала для этого образа"
+ "{0} · too small for this image": "{0} · мала для этого образа",
+ "Try Vyntaris first": "Сначала попробовать Vyntaris"
 }

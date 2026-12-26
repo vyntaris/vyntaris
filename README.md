@@ -905,11 +905,16 @@ the firewall follow the new version (the firewall loaded again at once with `nft
 ## Install
 
 **From the ISO** (a fresh machine): write it to a USB stick (Ventoy, or
-`sudo dd if=vyntaris-*.iso of=/dev/sdX bs=4M status=progress`), boot it in UEFI mode, and the graphical
-installer starts (`config/installer`): internet / Wi-Fi, language and keyboard, time zone, the user, the
-disk, then a progress screen. Every app in `packages.txt` comes with it. It installs Arch with
-systemd-boot and the vyntaris package, runs `vyntaris-setup` and `vyntaris-user-setup`, and removes the
-downloaded packages and the setup's caches.
+`sudo dd if=vyntaris-*.iso of=/dev/sdX bs=4M status=progress`), boot it in UEFI mode, and Vyntaris itself
+starts from the stick, the live desktop, logged in as `live` without a password, with every app in
+`packages.txt`. The graphical installer (`config/installer`) opens over it: **Try Vyntaris first** closes it, and
+**Install Vyntaris** in the launcher brings it back. It asks for internet / Wi-Fi, language and keyboard, time
+zone, the user and the disk, then shows a progress screen. It copies the ISO's system as it was built (its squashfs,
+not the live session's changes) onto the disk, without what only the ISO has (`iso/live-only`), and removes the
+packages this computer doesn't use: the ISO has every graphics driver, both processors' microcode and all the
+firmware. Then it sets up systemd-boot and runs `vyntaris-setup` and `vyntaris-user-setup`. No internet is needed;
+with it the installer also picks fast mirrors and Settings' drivers come in at once. Booted with `installer=text`,
+the ISO starts the console installer instead (`sudo install-desktop`).
 
 The disk: the **whole disk** (erased), or next to Windows or another system, its **free space** or **one
 partition** (only that one is erased; at least 30 GB). Always Btrfs, with the subvolumes Timeshift expects:
@@ -1070,7 +1075,8 @@ echo 0.1.0 > VERSION && git commit -am "0.1.0" && git tag -a v0.1.0 -m 0.1.0 && 
 ```
 
 By hand: `tools/package.sh` builds `pkg/vyntaris-*.pkg.tar.zst`, `tools/publish-repo.sh` signs and publishes
-it, `iso/build.sh` builds the ISO (with every package an install needs inside, so it installs without internet too: `/opt/vyntaris-offline`, used when there is no connection or the downloads keep failing), and
+it, `iso/build.sh` builds the ISO (a live Vyntaris: everything an install gets, set up for the user `live` by
+`iso/airootfs/usr/local/lib/vyntaris-live/setup` from a pacman hook during the build, plus `iso/live-packages`), and
 `tools/site-shots.sh` takes the website's screenshots, for the website's own repository
 (`vyntaris-site`, served by Cloudflare Workers at https://vyntarisos.com/). `tools/readme-shots.sh` takes this README's, from the tree's shell in a
 nested Hyprland, in your theme but without your name, network or place.

@@ -1,6 +1,20 @@
 #!/usr/bin/env bash
-if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+# The graphical installer.
+#   In the live desktop: a window of its own, run as root (it partitions disks).
+#   In the installer's own Hyprland (a console boot): this closes the terminal, back to it.
+#   On a console: that Hyprland, with the installer in it.
+if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && [ "$(id -u)" = 0 ]; then
     kill -HUP "$PPID" 2>/dev/null
     exit 0
+fi
+if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    as_root=(sudo --preserve-env=WAYLAND_DISPLAY,XDG_RUNTIME_DIR,HYPRLAND_INSTANCE_SIGNATURE,XDG_CURRENT_DESKTOP,XCURSOR_THEME,XCURSOR_SIZE)
+    # Already open (closed to try the desktop, or started twice): shown again
+    if pgrep -u 0 -f '^qs -p /usr/share/desktop-installer$' >/dev/null; then
+        exec "${as_root[@]}" qs -p /usr/share/desktop-installer ipc call installer show
+    fi
+    hyprctl eval 'hl.window_rule({ name = "live-installer", match = { title = "^(Vyntaris installer)$" }, float = true, center = true, size = "928 648" })' >/dev/null 2>&1
+    hyprctl eval 'hl.window_rule({ name = "live-installer-text", match = { class = "^(installer-text)$" }, float = true, center = true, size = "1100 720" })' >/dev/null 2>&1
+    exec "${as_root[@]}" VYNTARIS_LIVE=1 qs -p /usr/share/desktop-installer
 fi
 exec Hyprland --config /usr/share/desktop-installer/hyprland.lua --i-am-really-stupid > /tmp/installer-hyprland.log 2>&1

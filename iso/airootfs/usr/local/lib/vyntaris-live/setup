@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# The live system: the user "live", logged in on tty1 without a password, with the installer's welcome at the start.
+# Runs inside the ISO's root while it's built (zz-vyntaris-live.hook). Not vyntaris-setup: that one installs the
+# drivers of the machine it runs on, the build's; the installer runs it on the computer Vyntaris goes onto.
+set -euo pipefail
+L=/usr/local/lib/vyntaris-live
+h=/home/live
+
+useradd -D -s /usr/bin/zsh >/dev/null
+id live >/dev/null 2>&1 || useradd -m -G wheel -s /usr/bin/zsh -c Vyntaris live
+passwd -d live >/dev/null
+# Without a pty of its own: archiso's automated script runs only on tty1, and checks that it's there
+printf 'Defaults:live !use_pty\nlive ALL=(ALL:ALL) NOPASSWD: ALL\n' > /etc/sudoers.d/00-live
+chmod 440 /etc/sudoers.d/00-live
+
+install -d /etc/systemd/system/getty@tty1.service.d
+sed 's/@USER@/live/' /usr/share/vyntaris/autologin.conf > /etc/systemd/system/getty@tty1.service.d/autologin.conf
+for u in NetworkManager.service bluetooth.service power-profiles-daemon.service systemd-timesyncd.service systemd-oomd.service; do
+    systemctl enable "$u" >/dev/null 2>&1 || true
+done
+
+install -m644 "$L/zprofile" "$h/.zprofile"
+touch "$h/.hushlogin"
+install -d "$h/.config/quickshell" "$h/.config/systemd/user/vyntaris-session.target.wants"
+printf '{\n  "input": { "kbLayout": "us", "kbVariant": "" }\n}\n' > "$h/.config/quickshell/settings.json"
+install -m644 "$L/vyntaris-live-installer.service" "$h/.config/systemd/user/"
+ln -sf ../vyntaris-live-installer.service "$h/.config/systemd/user/vyntaris-session.target.wants/"
+# No lock after a while: live has no password to unlock with, and an install takes a while
+ln -sf /dev/null "$h/.config/systemd/user/hypridle.service"
+chown -R live:live "$h"
+runuser -u live -- env HOME="$h" LANG=C.UTF-8 vyntaris-user-setup >/dev/null 2>&1 ||
+    echo "vyntaris-user-setup didn't finish here; the session runs it at login"
+/usr/lib/vyntaris/hypr-walls.sh "$h/.config/quickshell/settings.json" >/dev/null 2>&1 || true

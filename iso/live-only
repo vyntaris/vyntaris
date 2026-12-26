@@ -1,0 +1,28 @@
+# What the live ISO has and an installed Vyntaris doesn't: install-desktop copies the live system without these
+# (rsync --exclude-from, so a path starts at the system's /). Packages only the ISO needs are removed after the copy.
+/dev/*
+/proc/*
+/sys/*
+/run/*
+/tmp/*
+/mnt/*
+/var/tmp/*
+/home/live
+/root/*
+/root/.*
+/etc/sudoers.d/00-live
+/etc/systemd/system/getty@tty1.service.d/autologin.conf
+/etc/mkinitcpio.conf.d/archiso.conf
+/etc/systemd/system/pacman-init.service
+/etc/systemd/system/multi-user.target.wants/pacman-init.service
+/etc/systemd/system/etc-pacman.d-gnupg.mount
+/etc/systemd/journald.conf.d/volatile-storage.conf
+/etc/systemd/logind.conf.d/do-not-suspend.conf
+/etc/NetworkManager/conf.d/live-wifi.conf
+/etc/pacman.d/gnupg/*
+/etc/resolv.conf
+/etc/motd
+/usr/local/bin/*
+/usr/local/lib/vyntaris-live
+/usr/share/desktop-installer
+/usr/share/applications/vyntaris-install.desktop

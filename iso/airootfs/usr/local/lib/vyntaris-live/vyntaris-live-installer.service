@@ -1,0 +1,8 @@
+[Unit]
+Description=The installer's welcome, once at the start of the live desktop
+After=vyntaris-shell.service
+PartOf=vyntaris-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'f="$XDG_RUNTIME_DIR/vyntaris-installer-welcomed"; [ -e "$f" ] && exit 0; touch "$f"; sleep 2; exec /usr/local/bin/installer'

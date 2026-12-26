@@ -3,7 +3,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 bad=0
 shells=() pythons=()
-for f in install.sh iso/build.sh iso/airootfs/usr/local/bin/* system/*.sh system/bin/* system/prime-run \
+for f in install.sh iso/build.sh iso/airootfs/usr/local/bin/* iso/airootfs/usr/local/lib/vyntaris-live/setup system/*.sh system/bin/* system/prime-run \
          system/plymouth/*.sh system/bluetooth/* system/update-guard/*.sh system/update-guard/initcpio-* system/gaming/*.sh config/quickshell/scripts/*.sh tools/*.sh; do
     [ -f "$f" ] || continue
     case "$(head -1 "$f")" in
