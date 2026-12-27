@@ -8,6 +8,7 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=simple
+ExecStartPre=-/usr/lib/vyntaris/first-icons
 ExecStart=/usr/bin/qs -c vyntaris
 Environment=QS_DISABLE_CRASH_HANDLER=1
 Environment=MALLOC_CONF=background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0
