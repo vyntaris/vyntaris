@@ -295,7 +295,9 @@ every place that needs them:
   them), toolbar and tray icons at 16 to 24 px, and of the apps' icons the installed apps' and the generic
   ones: some 37,000, 36 ms, the calculator open in 0.34 s instead of 1.1. It's written again when apps
   come or go (AppTheme.qml); an icon it lacks comes from Adwaita and hicolor. The shell and Qt apps, which
-  ask by window class and notification name too, use `Vyntaris-Qt`: that theme, then all of Papirus;
+  ask by window class and notification name too, use `Vyntaris-Qt`: that theme, then all of Papirus. Qt
+  reads it once, as an app starts, so `system/first-icons.sh` makes both before an account's first start
+  of the shell (and into the live ISO, as it's built);
 - **every app that asks**: `rust/daemons/portal` answers the XDG Settings portal with the accent and
   whether it's dark, and tells apps when either changes;
 - **Hyprland's** window borders (an accent gradient), the **login screen** and the **boot splash**.
@@ -825,14 +827,8 @@ the firewall follow the new version (the firewall loaded again at once with `nft
   scanner is plugged in): graphics (NVIDIA, AMD, Intel, with Vulkan and video decoding), Wi-Fi, sound,
   printers and scanners, the processor's microcode, a virtual machine's guest tools, installed from the
   repositories with a notification. Settings → Drivers lists them. A hybrid laptop's NVIDIA card sleeps
-  when unused (`80-nvidia-pm.rules`), and `prime-run` starts an app on it. Its driver isn't even loaded
-  until something asks for the card: loaded, it holds some 370 MB of memory while the card sleeps. A game,
-  `prime-run` or any Vulkan app loads it by itself (`nvidia-modprobe`), and the card sleeps without it too.
-  The cost is a monitor on the card's own ports (HDMI on most laptops), which needs the driver from the
-  start: Settings → Drivers → *Start its driver with the system* (`/etc/modprobe.d/vyntaris-nvidia-on-demand.conf`,
-  `blacklist nvidia` and `nvidia_drm`, which answers to the card's id too, or empty, written by
-  `settings-admin nvidia-start`). `vyntaris-setup` turns it off on a
-  hybrid laptop, unless a screen is on the NVIDIA card already. The desktop leaves it out:
+  when unused (`80-nvidia-pm.rules`), and `prime-run` starts an app on it. Its driver starts with the system,
+  so a monitor on the card's own ports (HDMI on most laptops) works too. The desktop leaves the card out:
   its GL is Mesa's, and GTK 4 apps draw with GL rather than Vulkan (`GSK_RENDERER=gl`), whose loader
   woke NVIDIA for every app, some 2 s more to open one. Vulkan still sees it, for games.
 

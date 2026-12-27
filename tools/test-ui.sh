@@ -37,6 +37,14 @@ case_panels() {
     check "no panel failed to load" "$(grep -c "ERROR" "$S/shell.log")" 0
 }
 
+# An account's first start: no icon theme and no Qt settings, only what first-icons makes before the shell
+case_firststart() {
+    sleep 11
+    check "the shell keeps the theme first-icons made" "$(stat -c %Y "$H/.local/share/icons/Vyntaris/index.theme")" "$(cat "$S/icons-made")"
+    ipc island open apps; sleep 2; shot apps
+    ipc island open launcher; sleep 1.6; wtype "dr help"; sleep 1.5; shot launcher
+}
+
 case_screenshot() {
     sleep 11
     ipc screenshot screen; sleep 1.3; shot menu
@@ -125,7 +133,7 @@ case_settings() {
     VYNTARIS_APP_CALL=page VYNTARIS_APP_ARG=appearance QS_DISABLE_CRASH_HANDLER=1 qs -p "$Q/settings.qml" > "$S/settings.log" 2>&1 &
     local app=$! p
     sleep 6
-    for p in appearance bar windows notifications apps input displays power users time; do
+    for p in appearance bar windows notifications apps input displays power users time drivers; do
         timeout 4 qs -p "$Q/settings.qml" ipc call app open page "$p" > /dev/null 2>&1; sleep 1.2; shot "settings-$p"
     done
     kill "$app" 2>/dev/null; sleep 1
@@ -224,6 +232,13 @@ run() {
     ln -s "$HOME/.local/share/applications" "$H/.local/share/applications"
     ln -s "$HOME/.local/share/icons" "$H/.local/share/icons"
     printf '[Appearance]\nicon_theme=Vyntaris-Qt\nstyle=Fusion\n' > "$H/.config/qt6ct/qt6ct.conf"
+    if [ "$1" = firststart ]; then
+        rm -r "$H/.config/qt6ct" "$H/.local/share/icons" "$H/.local/share/applications"
+        [ -n "${NO_FIRST_ICONS:-}" ] || env HOME="$H" XDG_CONFIG_HOME="$H/.config" XDG_DATA_HOME="$H/.local/share" "$R/system/first-icons.sh"
+        stat -c %Y "$H/.local/share/icons/Vyntaris/index.theme" > "$S/icons-made" 2>/dev/null
+        # Theming the apps is on here: nothing of it may reach the real session
+        for c in systemctl pkill firefox; do printf '#!/bin/sh\nexit 0\n' > "$S/bin/$c"; chmod 755 "$S/bin/$c"; done
+    fi
     cat > "$S/nested.lua" <<'LUA'
 hl.monitor({ output = "", mode = "1920x1080", position = "auto", scale = 1 })
 hl.config({
@@ -255,10 +270,11 @@ import json,os,sys
     sleep 1
 }
 
-which="${2:-panels keyboard wake screenshot pointer accent startup wiki wikinone}"
+which="${2:-panels firststart keyboard wake screenshot pointer accent startup wiki wikinone}"
 for c in $which; do
     case "$c" in
         panels) run panels 120 "{\"theme\":{$BASE},\"bar\":{\"notchStyle\":\"slant\"}}" ;;
+        firststart) run firststart 60 '{"theme":{"loginSound":"off","sounds":false},"bar":{"notchStyle":"slant"}}' ;;
         screenshot) run screenshot 90 "{\"theme\":{$BASE},\"bar\":{\"notchStyle\":\"slant\"}}" ;;
         pointer) run pointer 70 "{\"theme\":{$BASE},\"bar\":{\"notchStyle\":\"slant\"}}" ;;
         accent) run accent 70 "{\"theme\":{$BASE,\"wallpaperAccent\":true},\"bar\":{\"notchStyle\":\"slant\"}}" ;;

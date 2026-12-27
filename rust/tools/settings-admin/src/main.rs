@@ -2,8 +2,7 @@ use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 
 const USAGE: &str = "settings-admin user-add NAME \"FULL NAME\" admin|standard | user-remove NAME | user-admin NAME on|off \
-                     | user-name NAME \"FULL NAME\" | locale LANGUAGE [FORMATS] \
-                     | nvidia-start boot|demand";
+                     | user-name NAME \"FULL NAME\" | locale LANGUAGE [FORMATS]";
 
 #[derive(Debug, PartialEq)]
 pub struct Refused(pub String);
@@ -26,7 +25,6 @@ pub trait System {
 pub enum File {
     LocaleGen,
     Supported,
-    NvidiaStart,
 }
 
 pub fn is_name(s: &str) -> bool {
@@ -207,13 +205,6 @@ pub fn ocr_data(language: &str) -> Vec<&'static str> {
     }
 }
 
-// nvidia_drm answers to the card's PCI id as well (since 595), and loads nvidia with it.
-pub const NVIDIA_ON_DEMAND: &str = "blacklist nvidia\nblacklist nvidia_drm\n";
-
-pub fn nvidia_start(sys: &mut dyn System, at_boot: bool) -> Result<(), Refused> {
-    sys.write(File::NvidiaStart, if at_boot { "" } else { NVIDIA_ON_DEMAND })
-}
-
 pub fn dispatch(sys: &mut dyn System, a: &[&str]) -> Result<(), Option<Refused>> {
     match a {
         ["user-add", name, full, kind] => user_add(sys, name, full, kind),
@@ -223,16 +214,12 @@ pub fn dispatch(sys: &mut dyn System, a: &[&str]) -> Result<(), Option<Refused>>
         ["user-name", name, full] => user_name(sys, name, full),
         ["locale", lang] => set_locale(sys, lang, None),
         ["locale", lang, form] => set_locale(sys, lang, Some(form)),
-        ["nvidia-start", "boot"] => nvidia_start(sys, true),
-        ["nvidia-start", "demand"] => nvidia_start(sys, false),
         _ => return Err(None),
     }
     .map_err(Some)
 }
 
 struct Real;
-
-const NVIDIA_START: &str = "/etc/modprobe.d/vyntaris-nvidia-on-demand.conf";
 
 fn group_members(group: &str) -> Vec<String> {
     std::fs::read_to_string("/etc/group")
@@ -283,17 +270,12 @@ impl System for Real {
         std::fs::read_to_string(match what {
             File::LocaleGen => "/etc/locale.gen",
             File::Supported => "/usr/share/i18n/SUPPORTED",
-            File::NvidiaStart => NVIDIA_START,
         })
         .ok()
     }
     fn write(&mut self, what: File, text: &str) -> Result<(), Refused> {
         let path = match what {
             File::LocaleGen => "/etc/locale.gen",
-            File::NvidiaStart => {
-                let _ = std::fs::create_dir_all("/etc/modprobe.d");
-                NVIDIA_START
-            }
             File::Supported => return no("SUPPORTED isn't written"),
         };
         std::fs::write(path, text).map_err(|e| Refused(e.to_string()))
@@ -336,7 +318,6 @@ mod tests {
         admins: Vec<String>,
         caller: String,
         locale_gen: String,
-        nvidia: String,
         stdin: String,
     }
 
@@ -358,13 +339,12 @@ mod tests {
             Some(match what {
                 File::Supported => "en_US.UTF-8 UTF-8\nen_US ISO-8859-1\nsr_RS UTF-8\nsr_RS@latin UTF-8\nde_DE.UTF-8 UTF-8\n".into(),
                 File::LocaleGen => self.locale_gen.clone(),
-                File::NvidiaStart => self.nvidia.clone(),
             })
         }
         fn write(&mut self, what: File, text: &str) -> Result<(), Refused> {
             match what {
-                File::NvidiaStart => self.nvidia = text.into(),
-                _ => self.locale_gen = text.into(),
+                File::LocaleGen => self.locale_gen = text.into(),
+                File::Supported => return no("SUPPORTED isn't written"),
             }
             Ok(())
         }
@@ -442,15 +422,5 @@ mod tests {
         user_admin(&mut f, "eve", true).unwrap();
         assert_eq!(f.ran.last().unwrap().0, ["gpasswd", "-a", "eve", "wheel"]);
         assert_eq!(dispatch(&mut f, &["user-admin", "eve", "maybe"]), Err(None));
-    }
-
-    #[test]
-    fn nvidia_at_start_or_on_demand() {
-        let mut f = Fake::default();
-        dispatch(&mut f, &["nvidia-start", "demand"]).unwrap();
-        assert_eq!(f.nvidia, "blacklist nvidia\nblacklist nvidia_drm\n");
-        dispatch(&mut f, &["nvidia-start", "boot"]).unwrap();
-        assert_eq!(f.nvidia, "");
-        assert_eq!(dispatch(&mut f, &["nvidia-start", "never"]), Err(None));
     }
 }

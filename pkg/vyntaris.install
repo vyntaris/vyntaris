@@ -35,11 +35,9 @@ post_upgrade() {
     sed -i 's/\[success=ignore default=1\] pam_exec\.so quiet \/usr\/lib\/vyntaris\/disk-password/[success=ignore ignore=ignore default=1] pam_exec.so quiet \/usr\/lib\/vyntaris\/disk-password/' /etc/pam.d/greetd 2>/dev/null || true
     # Steam and Wine from the Store; the package lists come with the next update
     /usr/lib/vyntaris/multilib.sh /etc/pacman.conf || true
-    # nvidia_drm took the card's PCI id too, and loaded the driver at boot: the card never slept
-    _f=/etc/modprobe.d/vyntaris-nvidia-on-demand.conf
-    if [ "$(cat "$_f" 2>/dev/null)" = "blacklist nvidia" ]; then
-        printf 'blacklist nvidia\nblacklist nvidia_drm\n' > "$_f"
-    fi
+    # NVIDIA's driver starts with the system on every computer now: no switch, no blacklist, nothing that unloads it
+    rm -f /etc/modprobe.d/vyntaris-nvidia-on-demand.conf /etc/systemd/system/paths.target.wants/vyntaris-nvidia-idle.path
+    systemctl stop vyntaris-nvidia-idle.path >/dev/null 2>&1 || true
     rm -f /etc/systemd/user/graphical-session.target.wants/vyntaris-hyprbars.service
     rm -f /etc/systemd/user/graphical-session.target.wants/vyntaris-obex-agent.service
     rm -f /etc/udev/rules.d/80-vyntaris-nvidia-pm.rules

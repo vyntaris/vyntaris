@@ -43,6 +43,10 @@ say "vyntaris-user-setup"
 # Bounded: there's no session or D-Bus in here, and nothing of it may hold the build up
 timeout 180 runuser -u live -- env HOME="$h" LANG=C.UTF-8 vyntaris-user-setup </dev/null >/dev/null 2>&1 ||
     echo "vyntaris-user-setup didn't finish here; the session runs it at login"
+say "the icon theme"
+# Made here once instead of at every start from the stick; vyntaris-shell.service would before its first start
+timeout 120 runuser -u live -- env HOME="$h" LANG=C.UTF-8 /usr/lib/vyntaris/first-icons </dev/null ||
+    echo "the icon theme wasn't made here; the session makes it at login"
 say "Hyprland's wallpaper"
 timeout 60 /usr/lib/vyntaris/hypr-walls.sh "$h/.config/quickshell/settings.json" </dev/null >/dev/null 2>&1 || true
 say "done"

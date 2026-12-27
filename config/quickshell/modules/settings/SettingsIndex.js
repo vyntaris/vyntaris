@@ -161,7 +161,6 @@ var rows = [
     { page: "lock", title: "Lock now" },
     { page: "lock", title: "Widgets" },
     { page: "lock", title: "Unlock without Enter" },
-    { page: "drivers", title: "Start its driver with the system" },
     { page: "access", title: "High contrast" },
     { page: "access", title: "Text size" },
     { page: "access", title: "Animations" },
